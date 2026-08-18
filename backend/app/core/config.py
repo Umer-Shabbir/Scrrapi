@@ -211,6 +211,25 @@ class Settings(BaseSettings):
     neverbounce_api_key: str | None = None
     companies_house_api_key: str | None = None
     opencorporates_api_key: str | None = None
+    nzbn_api_key: str | None = None
+    abr_guid: str | None = None
+
+    # Messaging, Social DM & Sheets/Airtable Automation Node Credentials
+    # (optional -- also editable in /automations/settings)
+    meta_whatsapp_access_token: str | None = None
+    meta_whatsapp_phone_number_id: str | None = None
+    meta_whatsapp_verify_token: str | None = None
+    meta_whatsapp_app_secret: str | None = None
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_whatsapp_from: str | None = None
+    unipile_api_key: str | None = None
+    unipile_dsn: str | None = None
+    unipile_account_id: str | None = None
+    heyreach_api_key: str | None = None
+    heyreach_campaign_id: str | None = None
+    airtable_api_key: str | None = None
+    google_sheets_credentials_json: str | None = None
 
 
 @lru_cache
