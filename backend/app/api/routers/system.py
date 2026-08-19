@@ -20,7 +20,7 @@ Geo seed counts are still real, read live from the geo DB.
 
 import asyncio
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from importlib.metadata import version as pkg_version
 
 import redis
@@ -31,7 +31,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import authenticate_ws_token, get_app_db, get_current_user, get_geo_db
 from app.core.celery_app import celery_app
 from app.core.config import get_settings
-from app.core.events import STREAM_START, read_global_events
+from app.core.events import (
+    MAX_GLOBAL_EVENTS,
+    normalize_stream_id,
+    read_global_events,
+)
 from app.db.models.geo import City, Country, Region, ZipCode
 from app.db.models.job import Job, JobTarget
 from app.db.models.user import User
@@ -95,13 +99,13 @@ def _celery_worker_stats() -> tuple[dict, list[dict]]:
         return {"status": "down", "error": "no workers responded"}, []
 
     rows = []
-    now = datetime.utcnow()
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     for hostname in stats:
         rows.append(
             {
                 "hostname": hostname,
                 "activeTasks": len(active.get(hostname, [])),
-                "lastHeartbeat": now.isoformat(),
+                "lastHeartbeat": now,
                 "online": True,
             }
         )
@@ -175,6 +179,7 @@ def system_health(
 async def system_events_stream(
     websocket: WebSocket,
     token: str = Query(...),
+    after: str | None = Query(default=None),
     db: Session = Depends(get_app_db),
 ) -> None:
     """Live event feed for the Dashboard's log panel -- every job *this user*
@@ -201,7 +206,7 @@ async def system_events_stream(
 
     await websocket.accept()
 
-    last_event_id = STREAM_START
+    last_event_id = normalize_stream_id(after)
     owned_job_ids: set[str] = set()
     polls_since_refresh = 0
     # Re-querying every poll would be one extra indexed query per tick per open
@@ -220,10 +225,18 @@ async def system_events_stream(
                 }
             polls_since_refresh = (polls_since_refresh + 1) % REFRESH_EVERY_N_POLLS
 
-            events, last_event_id = await read_global_events(last_event_id)
-            for event in events:
-                if event.get("jobId") in owned_job_ids:
-                    await websocket.send_json(event)
+            # Drain the stream up to caught-up in one tick (bounded) so an
+            # existing backlog arrives together with real timestamps rather than
+            # trickling in across multiple 2s polls like live worker output.
+            for _ in range(3):
+                events, last_event_id = await read_global_events(
+                    last_event_id, count=MAX_GLOBAL_EVENTS
+                )
+                for event in events:
+                    if event.get("jobId") in owned_job_ids:
+                        await websocket.send_json(event)
+                if len(events) < MAX_GLOBAL_EVENTS:
+                    break
             await asyncio.sleep(settings.job_stream_poll_interval_s)
     except WebSocketDisconnect:
         return

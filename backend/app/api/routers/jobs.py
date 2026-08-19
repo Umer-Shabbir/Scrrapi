@@ -23,7 +23,7 @@ import asyncio
 import logging
 import uuid
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import (
     APIRouter,
@@ -40,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import authenticate_ws_token, get_app_db, get_current_user, require_active_license
 from app.core.config import get_settings
-from app.core.events import STREAM_START, read_job_events
+from app.core.events import normalize_stream_id, read_job_events
 from app.core.logging import log_context
 from app.core.runtime_settings import get_score_weights
 from app.db.models.job import ACTIVE_STATUSES, TERMINAL_STATUSES, Job, JobTarget
@@ -374,6 +374,11 @@ def get_activity(
     return {"items": [_activity_entry(job) for job in rows]}
 
 
+def _utc_iso(dt: datetime) -> str:
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+    return aware.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
 def _activity_entry(job: Job) -> dict:
     kind = {
         "running": "started",
@@ -387,7 +392,7 @@ def _activity_entry(job: Job) -> dict:
         "jobName": job.name,
         "kind": kind,
         "status": job.status,
-        "at": job.updated_at.isoformat(),
+        "at": _utc_iso(job.updated_at),
     }
 
 
@@ -592,6 +597,7 @@ async def job_stream(
     websocket: WebSocket,
     job_id: str,
     token: str = Query(...),
+    after: str | None = Query(default=None),
     db: Session = Depends(get_app_db),
 ) -> None:
     """Live progress feed. Browsers can't set an Authorization header on a
@@ -612,7 +618,8 @@ async def job_stream(
     await websocket.accept()
 
     last_snapshot: dict | None = None
-    last_event_id = STREAM_START
+    last_event_id = normalize_stream_id(after)
+    batch_size = 500
     try:
         while True:
             db.expire_all()  # drop cached rows so this sees commits made by other sessions
@@ -625,12 +632,17 @@ async def job_stream(
                 await websocket.send_json({"kind": "progress", **snapshot})
                 last_snapshot = snapshot
 
-            # The activity events carry what the workers are doing right now --
-            # which place is open, what came off it, what got retried -- so the
-            # page can show the data arriving instead of just a rising count.
-            events, last_event_id = await read_job_events(str(job.id), last_event_id)
-            for event in events:
-                await websocket.send_json({"kind": "activity", **event})
+            # Drain the stream up to caught-up in one tick (bounded) so existing
+            # backlog lands immediately with real timestamps rather than
+            # trickling in across multiple 2s polls.
+            for _ in range(5):
+                events, last_event_id = await read_job_events(
+                    str(job.id), last_event_id, count=batch_size
+                )
+                for event in events:
+                    await websocket.send_json({"kind": "activity", **event})
+                if len(events) < batch_size:
+                    break
 
             # Paused is not terminal, so the socket stays up and the page keeps
             # showing the areas still finishing -- and starts moving again the
@@ -639,7 +651,7 @@ async def job_stream(
                 # The worker commits the job's status before it publishes the
                 # last events, so drain once more or the closing lines of the
                 # feed are lost to the race.
-                trailing, _ = await read_job_events(str(job.id), last_event_id)
+                trailing, _ = await read_job_events(str(job.id), last_event_id, count=batch_size)
                 for event in trailing:
                     await websocket.send_json({"kind": "activity", **event})
                 break
