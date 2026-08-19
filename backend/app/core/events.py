@@ -24,6 +24,8 @@ line of code at the existing 18 call sites didn't need to change.
 
 import json
 import logging
+import re
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
@@ -48,10 +50,60 @@ GLOBAL_EVENT_TTL_S = 3600
 
 # Entry id meaning "everything from the start of the stream" in XREAD terms.
 STREAM_START = "0-0"
+_STREAM_ID_RE = re.compile(r"^\d+-\d+$")
 
 
 def stream_key(job_id: str) -> str:
     return f"job:{job_id}:events"
+
+
+def normalize_stream_id(raw: str | None) -> str:
+    """Validate a client-supplied Redis stream cursor, falling back to start."""
+    if raw and _STREAM_ID_RE.match(raw):
+        return raw
+    return STREAM_START
+
+
+def _utc_iso_from_ms(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, tz=UTC).isoformat().replace("+00:00", "Z")
+
+
+def entry_timestamp_iso(entry_id: str) -> str | None:
+    """Derive the real UTC ISO timestamp from a Redis stream `<ms>-<seq>` id."""
+    ms_part = entry_id.split("-", 1)[0]
+    try:
+        return _utc_iso_from_ms(int(ms_part))
+    except ValueError:
+        return None
+
+
+def _now_utc_iso() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _decode_stream_response(response: list[Any], last_id: str) -> tuple[list[dict], str]:
+    events: list[dict] = []
+    cursor = last_id
+    for _key, entries in response:
+        for entry_id, data in entries:
+            cursor = entry_id
+            try:
+                payload = json.loads(data["payload"])
+            except (KeyError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            # Always attach the Redis entry id (for client-side dedupe and
+            # reconnect cursors) and a real server timestamp. Existing stream
+            # entries written before `timestamp` was added get their exact
+            # publish time straight from the Redis stream id.
+            payload["eventId"] = entry_id
+            if not payload.get("timestamp"):
+                derived_ts = entry_timestamp_iso(entry_id)
+                if derived_ts:
+                    payload["timestamp"] = derived_ts
+            events.append(payload)
+    return events, cursor
 
 
 @lru_cache
@@ -71,6 +123,7 @@ def publish_job_event(job_id: str, event_type: str, **fields: Any) -> None:
     along as free-form fields. Never raises.
     """
     payload = {"type": event_type, **{k: v for k, v in fields.items() if v is not None}}
+    payload.setdefault("timestamp", _now_utc_iso())
     key = stream_key(job_id)
     try:
         client = _sync_client()
@@ -90,7 +143,7 @@ def publish_job_event(job_id: str, event_type: str, **fields: Any) -> None:
 
 
 async def read_global_events(
-    last_id: str = STREAM_START, *, count: int = 200
+    last_id: str = STREAM_START, *, count: int = MAX_GLOBAL_EVENTS
 ) -> tuple[list[dict], str]:
     """Read cross-job events after `last_id` (API side, async). Same contract
     as `read_job_events`: never raises, returns `last_id` unchanged when
@@ -101,20 +154,11 @@ async def read_global_events(
         logger.debug("could not read global events", exc_info=True)
         return [], last_id
 
-    events: list[dict] = []
-    cursor = last_id
-    for _key, entries in response:
-        for entry_id, data in entries:
-            cursor = entry_id
-            try:
-                events.append(json.loads(data["payload"]))
-            except (KeyError, ValueError):
-                continue
-    return events, cursor
+    return _decode_stream_response(response, last_id)
 
 
 async def read_job_events(
-    job_id: str, last_id: str = STREAM_START, *, count: int = 200
+    job_id: str, last_id: str = STREAM_START, *, count: int = 500
 ) -> tuple[list[dict], str]:
     """Read events appended after `last_id` (API side, async).
 
@@ -128,13 +172,4 @@ async def read_job_events(
         logger.debug("could not read job events", exc_info=True)
         return [], last_id
 
-    events: list[dict] = []
-    cursor = last_id
-    for _key, entries in response:
-        for entry_id, data in entries:
-            cursor = entry_id
-            try:
-                events.append(json.loads(data["payload"]))
-            except (KeyError, ValueError):
-                continue
-    return events, cursor
+    return _decode_stream_response(response, last_id)
