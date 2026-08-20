@@ -648,10 +648,24 @@ def scrape_place(
                 place_key=place_key,
                 **_social_columns(socials),
             )
-            db.add(result)
-            db.flush()  # assigns result.id without committing, so history rows can reference it
-            record_history(db, result, prior)
-            db.commit()
+            _clamp_string_columns(result)
+            try:
+                db.add(result)
+                db.flush()  # assigns result.id without committing, so history rows can reference it
+                record_history(db, result, prior)
+                db.commit()
+            except Exception as exc:
+                db.rollback()
+                logger.error("failed to persist place result", exc_info=exc)
+                publish_job_event(
+                    job_id,
+                    "place_error",
+                    targetId=target_id,
+                    placeUrl=place_url,
+                    error=f"{type(exc).__name__}: {exc}"[:300],
+                )
+                _finish_place(db, job_id, target_id)
+                raise
             logger.info(
                 "result written",
                 extra={
@@ -786,15 +800,33 @@ def record_history(db, result: Result, prior: Result | None) -> None:
             changed = (old_value or None) != (new_value or None)
         if not changed:
             continue
-        db.add(
-            ResultHistory(
-                result_id=result.id,
-                field=field,
-                old_value=None if old_value is None else str(old_value),
-                new_value=None if new_value is None else str(new_value),
-                changed_at=now,
-            )
+        row = ResultHistory(
+            result_id=result.id,
+            field=field,
+            old_value=None if old_value is None else str(old_value),
+            new_value=None if new_value is None else str(new_value),
+            changed_at=now,
         )
+        _clamp_string_columns(row)
+        db.add(row)
+
+
+def _clamp_string_columns(row) -> None:
+    """Truncate string attributes to their SQLAlchemy `String(N)` column limits.
+
+    Scraped values (e.g. a redirected WhatsApp URL, a long joined email/phone
+    list, or a verbose address) can occasionally exceed Postgres's VARCHAR(N)
+    cap. Failing on flush leaves the place uncounted and the target stuck at
+    `places_done < places_found`, causing the stale-target sweeper to re-scrape
+    the entire area in a loop.
+    """
+    for column in row.__table__.columns:
+        length = getattr(column.type, "length", None)
+        if not length:
+            continue
+        value = getattr(row, column.name, None)
+        if isinstance(value, str) and len(value) > length:
+            setattr(row, column.name, value[:length])
 
 
 def _social_columns(socials: dict) -> dict:
@@ -1180,7 +1212,7 @@ def dispatch_due_automations() -> dict:
         get_node_runtime,
         get_queue_meta,
     )
-    from app.marketing.engine import sync_enrollments
+    from app.marketing.engine import sync_enrollments, sync_schedule_triggers
     from app.marketing.graph import index_graph
     from app.marketing.time_utils import utc_now
 
@@ -1201,6 +1233,7 @@ def dispatch_due_automations() -> dict:
                     db.commit()
                 if auto.auto_enroll_new_leads:
                     enrolled_total += sync_enrollments(db, auto, now_utc=now)
+                enrolled_total += sync_schedule_triggers(db, auto, now_utc=now)
                 due_count = (
                     db.scalar(
                         select(func.count())
