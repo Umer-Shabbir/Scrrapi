@@ -216,3 +216,85 @@ async def test_malformed_links_are_skipped_without_failing_crawl() -> None:
         contacts = await crawl_site("https://joesplumbing.com", budget=BUDGET, client=client)
 
     assert "office@joesplumbing.com" in contacts.emails
+
+
+async def test_handles_bare_domain_and_blocks_directory_or_ssrf_targets() -> None:
+    async with _client(_site()) as client:
+        contacts = await crawl_site("joesplumbing.com", budget=BUDGET, client=client)
+    assert contacts.pages_crawled >= 3
+    assert "office@joesplumbing.com" in contacts.emails
+
+    async with _client(_site()) as client:
+        fb = await crawl_site("https://www.facebook.com/joesplumbing", budget=BUDGET, client=client)
+    assert fb.pages_crawled == 0
+
+    async with _client(_site()) as client:
+        local = await crawl_site("http://127.0.0.1:8000", budget=BUDGET, client=client)
+    assert local.pages_crawled == 0
+
+
+async def test_inner_page_redirecting_to_directory_or_offsite_is_ignored() -> None:
+    pages = {
+        "/": '<html><body><a href="/order">Order</a><a href="/contact">Contact</a></body></html>',
+        "/contact": CONTACT,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.doordash.com":
+            return httpx.Response(
+                200,
+                text='<a href="mailto:support@doordash.com">DD</a>',
+                headers={"content-type": "text/html"},
+            )
+        if request.url.path == "/order":
+            return httpx.Response(
+                302, headers={"Location": "https://www.doordash.com/store/joes"}
+            )
+        if request.url.path in pages:
+            return httpx.Response(
+                200, text=pages[request.url.path], headers={"content-type": "text/html"}
+            )
+        return httpx.Response(404)
+
+    async with _client(httpx.MockTransport(handler)) as client:
+        contacts = await crawl_site("https://joesplumbing.com", budget=BUDGET, client=client)
+
+    assert "support@doordash.com" not in contacts.emails
+    assert "office@joesplumbing.com" in contacts.emails
+
+
+async def test_tracking_params_are_deduped_and_sitemap_entities_unescaped() -> None:
+    pages = {
+        "/": (
+            '<html><body><a href="/contact?utm_source=nav">C1</a>'
+            '<a href="/contact?utm_medium=footer">C2</a></body></html>'
+        ),
+        "/contact": CONTACT,
+    }
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path in pages:
+            return httpx.Response(
+                200, text=pages[request.url.path], headers={"content-type": "text/html"}
+            )
+        return httpx.Response(404)
+
+    async with _client(httpx.MockTransport(handler)) as client:
+        await crawl_site("https://joesplumbing.com", budget=BUDGET, client=client)
+
+    contact_hits = [u for u in requested if "/contact" in u]
+    assert len(contact_hits) == 1
+
+    sitemap = (
+        '<urlset><url><loc>https://joesplumbing.com/info?a=1&amp;b=2</loc></url></urlset>'
+    )
+    pages_sm = {
+        "/": "<html><body>home</body></html>",
+        "/info": '<html><body><a href="mailto:sm@joesplumbing.com">m</a></body></html>',
+    }
+
+    async with _client(_site(pages_sm, sitemap=sitemap)) as client:
+        contacts = await crawl_site("https://joesplumbing.com", budget=BUDGET, client=client)
+    assert "sm@joesplumbing.com" in contacts.emails

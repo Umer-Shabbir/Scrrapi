@@ -29,11 +29,13 @@ skipped.
 """
 
 import asyncio
+import html as html_lib
+import ipaddress
 import logging
 import re
 import time
 from dataclasses import dataclass, field
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -46,6 +48,7 @@ from app.scraping.common.mobile_miner import extract_mobile_phones
 from app.scraping.common.phone_miner import extract_phones, phone_key
 from app.scraping.common.social_miner import extract_social_links
 from app.scraping.common.structured_data import extract_structured_contacts
+from app.scraping.common.website_finder import is_directory_url
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +205,11 @@ SKIP_PATH_MARKERS = (
     "?replytocom",
 )
 
+_TRACKING_PARAM_PREFIXES = ("utm_", "hsa_", "mc_")
+_TRACKING_PARAMS = frozenset(
+    {"fbclid", "gclid", "msclkid", "dclid", "yclid", "igshid", "_ga", "_gl"}
+)
+
 # A page that is 8MB of inlined base64 is not going to yield a phone number that
 # the first 2MB didn't, and parsing it costs real time.
 PARSE_CHARS_CAP = 400_000
@@ -299,8 +307,17 @@ async def _crawl(start_url: str, budget: CrawlBudget, client: httpx.AsyncClient)
     contacts = SiteContacts()
     deadline = time.monotonic() + budget.total_timeout_s
 
+    raw_start = (start_url or "").strip()
+    if not raw_start:
+        return contacts
+    if "://" not in raw_start:
+        raw_start = f"https://{raw_start}"
+    start_url = _normalize_url(raw_start)
+    if not start_url or not _is_safe_host(start_url):
+        return contacts
+
     base_host = _host_of(start_url)
-    if not base_host:
+    if not base_host or is_directory_url(start_url):
         return contacts
 
     robots = await _load_robots(client, start_url, budget) if budget.respect_robots else None
@@ -335,6 +352,18 @@ async def _crawl(start_url: str, budget: CrawlBudget, client: httpx.AsyncClient)
             if page is None:
                 continue
             html, final_url = page
+            final_host = _host_of(final_url)
+            if not final_host or not _is_safe_host(final_url):
+                continue
+            # Never absorb contacts or links from an off-site redirect (e.g. DoorDash / Facebook)
+            if is_directory_url(final_url):
+                continue
+            if not _same_site(final_url, base_host):
+                if contacts.pages_crawled == 0 and depth == 0:
+                    base_host = final_host
+                else:
+                    continue
+
             contacts.pages_crawled += 1
             _absorb(contacts, html, final_url)
 
@@ -470,7 +499,10 @@ async def _sitemap_urls(
             continue
 
         body = response.text[:PARSE_CHARS_CAP]
-        locations = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", body, re.IGNORECASE)
+        locations = [
+            html_lib.unescape(loc)
+            for loc in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", body, re.IGNORECASE)
+        ]
         is_index = "<sitemapindex" in body[:2000].lower()
 
         if is_index and followed_indexes < 3:
@@ -568,9 +600,28 @@ def _path_contains(path: str, keyword: str) -> bool:
     return bool(re.search(rf"(?:^|[/\-_.]){re.escape(keyword)}(?:$|[/\-_.])", path))
 
 
+def _is_safe_host(url: str) -> bool:
+    """Reject localhost, link-local, metadata, and private literal IPs (SSRF guard)."""
+    split = _safe_urlsplit(url)
+    if split is None:
+        return False
+    host = (split.hostname or "").lower().rstrip(".")
+    if not host or "." not in host or " " in host or host == "localhost":
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
+    )
+
+
 def _is_crawlable(url: str) -> bool:
     split = _safe_urlsplit(url)
     if split is None or split.scheme not in ("http", "https"):
+        return False
+    if not _is_safe_host(url):
         return False
     path = split.path.lower()
     if path.endswith(SKIP_EXTENSIONS):
@@ -609,7 +660,14 @@ def _normalize_url(url: str) -> str:
     if len(path) > 1:
         path = path.rstrip("/") or "/"
     host = split.netloc.lower()
-    return f"{split.scheme.lower()}://{host}{path}" + (f"?{split.query}" if split.query else "")
+    kept_params = [
+        (k, v)
+        for k, v in parse_qsl(split.query, keep_blank_values=True)
+        if k.lower() not in _TRACKING_PARAMS
+        and not k.lower().startswith(_TRACKING_PARAM_PREFIXES)
+    ]
+    query = urlencode(kept_params, doseq=True) if kept_params else ""
+    return urlunsplit((split.scheme.lower(), host, path, query, ""))
 
 
 def _host_of(url: str) -> str:
