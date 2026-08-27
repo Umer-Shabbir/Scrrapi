@@ -1,8 +1,12 @@
-"""Finds/validates a business's website, or searches Startpage when the listing has none.
+"""Finds/validates a business's website, or searches Startpage (and optional Search APIs)
+when the listing has none or points at a directory/social page.
 
 Legacy equivalent: WebMiner.GetWeb / FindCorrectWeb / SearchWebOnStartpage.
 """
 
+from __future__ import annotations
+
+import ipaddress
 import logging
 from urllib.parse import urlparse
 
@@ -14,6 +18,7 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 10.0
+MAX_CANDIDATES = 6
 
 # Startpage's "no-JS" results page: plain HTML, and organic result links point
 # straight at the destination rather than bouncing through startpage.com like
@@ -26,30 +31,177 @@ STARTPAGE_SEARCH_URL = "https://www.startpage.com/sp/search"
 # website even when they're the top hit -- these are listing pages *about*
 # the business, not the business's own site.
 SKIP_DOMAINS = {
+    # Social & video
     "facebook.com",
     "instagram.com",
     "linkedin.com",
     "twitter.com",
     "x.com",
+    "threads.net",
+    "tiktok.com",
+    "youtube.com",
+    "vimeo.com",
+    "pinterest.com",
+    "reddit.com",
+    "nextdoor.com",
+    "whatsapp.com",
+    # Search engines & tech platforms
+    "google.com",
+    "bing.com",
+    "yahoo.com",
+    "duckduckgo.com",
+    "startpage.com",
+    "apple.com",
+    "play.google.com",
+    "microsoft.com",
+    "wikipedia.org",
+    # General directories & review aggregators
     "yelp.com",
     "yellowpages.com",
+    "superpages.com",
+    "dexknows.com",
+    "citysearch.com",
+    "hotfrog.com",
     "bbb.org",
     "mapquest.com",
     "tripadvisor.com",
+    "foursquare.com",
+    "trustpilot.com",
+    "birdeye.com",
+    "podium.com",
+    "alignable.com",
+    "manta.com",
+    "chamberofcommerce.com",
+    # Jobs & company databases
     "indeed.com",
     "glassdoor.com",
-    "foursquare.com",
-    "google.com",
-    "bing.com",
-    "startpage.com",
-    "youtube.com",
-    "pinterest.com",
+    "crunchbase.com",
+    "bloomberg.com",
+    "dnb.com",
+    "zoominfo.com",
+    "rocketreach.co",
+    "apollo.io",
+    "opencorporates.com",
+    # Home services
     "angi.com",
     "thumbtack.com",
-    "nextdoor.com",
-    "reddit.com",
-    "wikipedia.org",
+    "houzz.com",
+    "porch.com",
+    "homeadvisor.com",
+    "bark.com",
+    # Healthcare
+    "healthgrades.com",
+    "zocdoc.com",
+    "webmd.com",
+    "vitals.com",
+    "ratemds.com",
+    "hhs.gov",
+    # Legal
+    "avvo.com",
+    "justia.com",
+    "lawyers.com",
+    "findlaw.com",
+    "martindale.com",
+    # Real estate
+    "zillow.com",
+    "realtor.com",
+    "redfin.com",
+    "trulia.com",
+    "apartments.com",
+    # Food & marketplaces
+    "opentable.com",
+    "doordash.com",
+    "ubereats.com",
+    "grubhub.com",
+    "instacart.com",
+    "amazon.com",
+    "etsy.com",
+    "ebay.com",
+    "gofundme.com",
+    "meetup.com",
+    "eventbrite.com",
 }
+
+_JUNK_HOSTS = frozenset({"localhost", "n/a", "na", "none", "null", "unknown", "tbd"})
+_CHALLENGE_MARKERS = (
+    "verify you are human",
+    "are you a robot",
+    "unusual traffic",
+    "captcha-block",
+    "please enable javascript to verify",
+)
+
+
+def _safe_http_url(raw_url: str | None) -> str | None:
+    """Return a safe `http(s)` URL string, rejecting junk, non-HTTP schemes, and private IPs."""
+    if not raw_url:
+        return None
+    url = raw_url.strip()
+    if not url or url.lower() in _JUNK_HOSTS:
+        return None
+
+    if ":" in url:
+        maybe_scheme, rest = url.split(":", 1)
+        if maybe_scheme.isalpha() and not rest.startswith("//"):
+            if maybe_scheme.lower() not in {"http", "https"}:
+                return None
+        elif maybe_scheme.isalpha() and maybe_scheme.lower() not in {"http", "https"}:
+            return None
+
+    if not urlparse(url).scheme:
+        url = f"https://{url}"
+
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return None
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host or "." not in host or " " in host or host in _JUNK_HOSTS:
+        return None
+
+    # Block literal loopback / link-local / private / metadata IP addresses (SSRF guard)
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
+    ):
+        return None
+
+    return url
+
+
+def is_directory_url(url: str | None) -> bool:
+    """Return True if `url` points at a social profile, directory, or aggregator domain."""
+    if not url:
+        return False
+    safe = _safe_http_url(url)
+    if not safe:
+        return False
+    return _is_skipped(_registrable_domain(safe))
+
+
+async def verify_website_detailed(
+    candidate_url: str, *, client: httpx.AsyncClient | None = None
+) -> tuple[str | None, str]:
+    """Verify a candidate URL and return `(final_url_or_None, status)`.
+
+    `status` is one of:
+    - `"ok"`: resolved with 2xx/3xx
+    - `"dead"`: 404/410 or DNS/connect failure
+    - `"blocked"`: 403/429/503 (often Cloudflare/WAF blocking automated checks)
+    - `"error"`: timeout or other transient 4xx/5xx/HTTP error
+    - `"invalid"`: blank, junk, non-HTTP(S), or disallowed host/IP
+    """
+    safe_url = _safe_http_url(candidate_url)
+    if not safe_url:
+        return None, "invalid"
+
+    if client is not None:
+        return await _fetch_final_url_detailed(safe_url, client)
+
+    async with _default_client() as owned_client:
+        return await _fetch_final_url_detailed(safe_url, owned_client)
 
 
 async def get_website(candidate_url: str, *, client: httpx.AsyncClient | None = None) -> str | None:
@@ -59,49 +211,121 @@ async def get_website(candidate_url: str, *, client: httpx.AsyncClient | None = 
     bare-domain -> `www.` bounces resolve to the canonical form the browser
     would land on), or `None` if the request errors out entirely or comes
     back with a 4xx/5xx.
-
-    Pass `client` in tests to inject a mocked transport; production callers
-    can leave it unset and a short-lived client (with the configured spoofed
-    UA) is used.
     """
-    if not candidate_url or not candidate_url.strip():
-        return None
-
-    url = _normalize_url(candidate_url)
-    if client is not None:
-        return await _fetch_final_url(url, client)
-
-    async with _default_client() as owned_client:
-        return await _fetch_final_url(url, owned_client)
+    final_url, status = await verify_website_detailed(candidate_url, client=client)
+    return final_url if status == "ok" else None
 
 
 async def search_website_on_startpage(
     business_name: str, location: str, *, client: httpx.AsyncClient | None = None
 ) -> str | None:
-    """When a listing has no website, search `<business_name> <location>` on Startpage.
+    """Search `<business_name> <location>` on Startpage when a listing has no website.
 
-    Returns the best candidate: the first organic result whose domain isn't a
-    known directory/social site (`SKIP_DOMAINS`) and that itself passes
-    `get_website` -- so the caller never gets back a link that's already dead.
-    Returns `None` if the search fails or nothing survives filtering.
+    Requires a non-empty `business_name` (never searches just a city name).
+    Reuses a single HTTP client for search + candidate checks, caps validation
+    to `MAX_CANDIDATES`, skips directory/social domains both before AND after
+    redirects, and rejects captcha/challenge pages.
     """
-    query = " ".join(part.strip() for part in (business_name, location) if part.strip())
-    if not query:
+    biz = (business_name or "").strip()
+    if not biz:
         return None
+    query = " ".join(part.strip() for part in (biz, location) if part.strip())
 
     if client is not None:
-        html = await _fetch_startpage_html(query, client)
-    else:
-        async with _default_client() as owned_client:
-            html = await _fetch_startpage_html(query, owned_client)
+        return await _search_startpage_with_client(query, client)
+
+    async with _default_client() as owned_client:
+        return await _search_startpage_with_client(query, owned_client)
+
+
+async def _search_startpage_with_client(query: str, client: httpx.AsyncClient) -> str | None:
+    html = await _fetch_startpage_html(query, client)
     if html is None:
         return None
 
-    for candidate in _result_urls(html):
-        validated = await get_website(candidate, client=client)
-        if validated:
-            return validated
+    for candidate in _result_urls(html)[:MAX_CANDIDATES]:
+        validated, status = await _fetch_final_url_detailed(candidate, client)
+        if status == "ok" and validated:
+            final_domain = _registrable_domain(validated)
+            if final_domain and not _is_skipped(final_domain):
+                return validated
     return None
+
+
+def _pick_website_from_api_items(items: list[dict[str, str]]) -> list[str]:
+    urls: list[str] = []
+    for item in items:
+        safe = _safe_http_url(item.get("link"))
+        if not safe:
+            continue
+        domain = _registrable_domain(safe)
+        if not domain or _is_skipped(domain):
+            continue
+        if safe not in urls:
+            urls.append(safe)
+    return urls
+
+
+def search_website_via_api(
+    business_name: str,
+    location: str,
+    *,
+    api_keys: dict[str, str | None],
+    client: httpx.Client | None = None,
+) -> tuple[str | None, str | None]:
+    """Fallback website lookup using configured Search APIs (Serper / Brave / SerpAPI).
+
+    Returns `(validated_url_or_None, provider_used_or_None)`.
+    """
+    biz = (business_name or "").strip()
+    if not biz:
+        return None, None
+    query = " ".join(part.strip() for part in (biz, location) if part.strip())
+
+    from app.marketing.enrichment.xray_search import (
+        _search_brave,
+        _search_serpapi,
+        _search_serper,
+    )
+
+    providers = [
+        ("serper", _search_serper),
+        ("brave", _search_brave),
+        ("serpapi", _search_serpapi),
+    ]
+
+    def _run_with(http: httpx.Client) -> tuple[str | None, str | None]:
+        for name, fn in providers:
+            key = (api_keys.get(name) or "").strip()
+            if not key:
+                continue
+            try:
+                items = fn(query, key, http)
+            except httpx.HTTPError as exc:
+                logger.info("website search API %s failed: %s", name, exc)
+                continue
+            for candidate in _pick_website_from_api_items(items)[:MAX_CANDIDATES]:
+                try:
+                    resp = http.get(candidate)
+                except httpx.HTTPError:
+                    continue
+                if resp.status_code >= 400:
+                    continue
+                final_url = _safe_http_url(str(resp.url))
+                if not final_url:
+                    continue
+                final_domain = _registrable_domain(final_url)
+                if final_domain and not _is_skipped(final_domain):
+                    return final_url, name
+        return None, None
+
+    if client is not None:
+        return _run_with(client)
+
+    settings = get_settings()
+    headers = {"User-Agent": settings.default_user_agent} if settings.default_user_agent else {}
+    with httpx.Client(follow_redirects=True, timeout=REQUEST_TIMEOUT, headers=headers) as owned:
+        return _run_with(owned)
 
 
 def _default_client() -> httpx.AsyncClient:
@@ -110,36 +334,35 @@ def _default_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(follow_redirects=True, timeout=REQUEST_TIMEOUT, headers=headers)
 
 
-def _normalize_url(url: str) -> str:
-    url = url.strip()
-    if not urlparse(url).scheme:
-        url = f"https://{url}"
-    return url
-
-
 def _registrable_domain(url: str) -> str:
     return urlparse(url).netloc.lower().split(":")[0].removeprefix("www.")
 
 
 def _is_skipped(domain: str) -> bool:
-    """Whether `domain` is (or sits under) one of `SKIP_DOMAINS`.
-
-    Subdomains have to be matched too: Startpage's own results page links to
-    `app.startpage.com`, which an exact-match check waves through -- and since
-    that link outranks everything, the "website" mined for a business with no
-    site of its own came back as the search engine we searched on.
-    """
+    """Whether `domain` is (or sits under) one of `SKIP_DOMAINS`."""
     return any(domain == skip or domain.endswith(f".{skip}") for skip in SKIP_DOMAINS)
 
 
-async def _fetch_final_url(url: str, client: httpx.AsyncClient) -> str | None:
+async def _fetch_final_url_detailed(url: str, client: httpx.AsyncClient) -> tuple[str | None, str]:
     try:
         response = await client.get(url)
+    except httpx.ConnectError:
+        return None, "dead"
     except httpx.HTTPError:
-        return None
-    if response.status_code >= 400:
-        return None
-    return str(response.url)
+        return None, "error"
+
+    code = response.status_code
+    if code in {403, 429, 503}:
+        return None, "blocked"
+    if code in {404, 410}:
+        return None, "dead"
+    if code >= 400:
+        return None, "error"
+
+    final_url = _safe_http_url(str(response.url))
+    if not final_url:
+        return None, "invalid"
+    return final_url, "ok"
 
 
 async def _fetch_startpage_html(query: str, client: httpx.AsyncClient) -> str | None:
@@ -149,35 +372,50 @@ async def _fetch_startpage_html(query: str, client: httpx.AsyncClient) -> str | 
         return None
     if response.status_code >= 400:
         return None
-    # Startpage answers a blocked client with a 200 captcha page, and that page
-    # carries ordinary-looking outbound links (its own help subreddit, for one).
-    # Scraping it hands back a "website" that has nothing to do with the
-    # business, so a challenge counts as no results, not as results.
-    if _is_challenge(str(response.url)):
+    if _is_challenge_url(str(response.url)):
         logger.info("startpage served a challenge page, skipping website search")
         return None
-    return response.text
+    text = response.text
+    if _is_challenge_html(text):
+        logger.info("startpage served an inline challenge page, skipping website search")
+        return None
+    return text
 
 
-def _is_challenge(url: str) -> bool:
+def _is_challenge_url(url: str) -> bool:
     lowered = url.lower()
     return "captcha" in lowered or "/challenge" in lowered
 
 
+def _is_challenge_html(html: str) -> bool:
+    lowered = html.lower()
+    has_organic = "w-gl__result" in lowered or "result-title" in lowered
+    if has_organic:
+        return False
+    return any(marker in lowered for marker in _CHALLENGE_MARKERS)
+
+
 def _result_urls(html: str) -> list[str]:
-    """Extract organic result links from a Startpage results page, in rank order."""
+    """Extract organic result links from a Startpage results page, in rank order.
+
+    Prefers organic result anchors so header/footer/nav links don't pollute
+    candidates; falls back to all anchors when simplified HTML has no containers.
+    """
     soup = BeautifulSoup(html, "html.parser")
+    organic = soup.select(
+        "a.w-gl__result-title[href], .w-gl__result a[href], "
+        "a.result-link[href], a.result-title[href]"
+    )
+    anchors = organic if organic else soup.find_all("a", href=True)
     urls: list[str] = []
-    for anchor in soup.find_all("a", href=True):
-        # bs4's stubs type an attribute value as `str | AttributeValueList`
-        # (multi-valued attrs like `class` use the latter) -- `href` is always
-        # single-valued in practice, but this keeps mypy honest about it.
+    for anchor in anchors:
         href = str(anchor["href"])
-        if not href.startswith("http"):
+        safe = _safe_http_url(href)
+        if not safe:
             continue
-        domain = _registrable_domain(href)
+        domain = _registrable_domain(safe)
         if not domain or _is_skipped(domain):
             continue
-        if href not in urls:
-            urls.append(href)
+        if safe not in urls:
+            urls.append(safe)
     return urls
