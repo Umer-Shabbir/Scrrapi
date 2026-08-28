@@ -57,7 +57,11 @@ class HunterProvider(EnrichmentProvider):
                     data = payload.get("data") or {}
                     for item in data.get("emails") or []:
                         email_val = item.get("value")
-                        if email_val and is_valid_email(email_val) and email_val not in emails:
+                        if (
+                            email_val
+                            and is_valid_email(email_val)
+                            and email_val.lower() not in {e.lower() for e in emails}
+                        ):
                             emails.append(email_val)
 
                         # Decision maker / person info if available

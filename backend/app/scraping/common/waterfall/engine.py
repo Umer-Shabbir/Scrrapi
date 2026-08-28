@@ -5,7 +5,9 @@ from collections.abc import Sequence
 
 import httpx
 
+from app.marketing.enrichment.pattern_verify import normalize_corporate_domain
 from app.scraping.common.generic_email import is_generic_email
+from app.scraping.common.phone_miner import phone_key
 from app.scraping.common.waterfall.base import EnrichmentProvider, WaterfallResult
 from app.scraping.common.waterfall.datagma import DatagmaProvider
 from app.scraping.common.waterfall.findymail import FindymailProvider
@@ -80,6 +82,15 @@ async def run_waterfall_cascade(
             decision_makers=accumulated_dms,
         )
 
+    corp_domain = normalize_corporate_domain(domain)
+    if not corp_domain:
+        logger.debug("Skipping waterfall for non-corporate/invalid domain: %s", domain)
+        return WaterfallResult(
+            emails=accumulated_emails,
+            mobile_phones=accumulated_mobiles,
+            decision_makers=accumulated_dms,
+        )
+
     active_providers = providers or build_providers(provider_keys, order=provider_order)
     configured_providers = [p for p in active_providers if p.is_configured]
 
@@ -91,68 +102,83 @@ async def run_waterfall_cascade(
             decision_makers=accumulated_dms,
         )
 
-    for provider in configured_providers:
-        # Check if we already have a direct email AND at least one mobile phone
-        have_direct_email = any(not is_generic_email(e) for e in accumulated_emails)
-        have_mobile = len(accumulated_mobiles) > 0
+    owned_client = None if client is not None else httpx.AsyncClient(timeout=10.0)
+    active_client = client if client is not None else owned_client
+    try:
+        for provider in configured_providers:
+            # Check if we already have a direct email AND at least one mobile phone
+            have_direct_email = any(not is_generic_email(e) for e in accumulated_emails)
+            have_mobile = len(accumulated_mobiles) > 0
 
-        if have_direct_email and have_mobile:
-            break
+            if have_direct_email and have_mobile:
+                break
 
-        try:
-            res = await provider.enrich(
-                domain=domain,
-                company_name=company_name,
-                location=location,
-                decision_makers=accumulated_dms,
-                client=client,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Waterfall provider %s encountered an error: %s",
-                provider.name,
-                exc,
-                extra={"provider": provider.name, "domain": domain},
-            )
-            continue
+            try:
+                res = await provider.enrich(
+                    domain=corp_domain,
+                    company_name=company_name,
+                    location=location,
+                    decision_makers=accumulated_dms,
+                    client=active_client,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Waterfall provider %s encountered an error: %s",
+                    provider.name,
+                    exc,
+                    extra={"provider": provider.name, "domain": corp_domain},
+                )
+                continue
 
-        # Merge newly discovered emails
-        new_direct_found = False
-        for email in res.emails:
-            if email.lower() not in [e.lower() for e in accumulated_emails]:
-                # If it's direct, put it at the beginning; if generic, append
-                if not is_generic_email(email):
-                    accumulated_emails.insert(0, email)
-                    new_direct_found = True
-                else:
-                    accumulated_emails.append(email)
+            # Merge newly discovered emails (case-insensitive dedupe; direct first)
+            new_direct_found = False
+            existing_emails_lower = {e.lower() for e in accumulated_emails}
+            for email in res.emails:
+                em_clean = email.strip()
+                if em_clean and em_clean.lower() not in existing_emails_lower:
+                    existing_emails_lower.add(em_clean.lower())
+                    if not is_generic_email(em_clean):
+                        accumulated_emails.insert(0, em_clean)
+                        new_direct_found = True
+                    else:
+                        accumulated_emails.append(em_clean)
 
-        # Merge newly discovered mobiles
-        new_mobile_found = False
-        from app.scraping.common.phone_miner import phone_key
+            # Merge newly discovered mobiles (canonical digits dedupe)
+            new_mobile_found = False
+            existing_mob_keys = {phone_key(m) for m in accumulated_mobiles if phone_key(m)}
+            for mob in res.mobile_phones:
+                mob_k = phone_key(mob)
+                if mob_k and mob_k not in existing_mob_keys:
+                    existing_mob_keys.add(mob_k)
+                    accumulated_mobiles.append(mob)
+                    new_mobile_found = True
 
-        for mob in res.mobile_phones:
-            mob_k = phone_key(mob)
-            if mob_k and mob_k not in [phone_key(m) for m in accumulated_mobiles]:
-                accumulated_mobiles.append(mob)
-                new_mobile_found = True
+            # Merge newly discovered decision makers
+            new_dm_found = False
+            existing_dm_names = {
+                d.get("name", "").strip().lower() for d in accumulated_dms if d.get("name")
+            }
+            for dm in res.decision_makers:
+                dm_name = dm.get("name", "").strip()
+                if dm_name and dm_name.lower() not in existing_dm_names:
+                    existing_dm_names.add(dm_name.lower())
+                    accumulated_dms.append(dm)
+                    new_dm_found = True
 
-        # Merge newly discovered decision makers
-        for dm in res.decision_makers:
-            dm_name = dm.get("name", "").strip().lower()
-            if dm_name and dm_name not in [d.get("name", "").lower() for d in accumulated_dms]:
-                accumulated_dms.append(dm)
-
-        if new_direct_found or new_mobile_found:
-            last_provider_used = provider.name
-            logger.info(
-                "Waterfall provider %s enriched domain %s (emails=%s, mobiles=%s)",
-                provider.name,
-                domain,
-                len(res.emails),
-                len(res.mobile_phones),
-                extra={"provider": provider.name, "domain": domain},
-            )
+            if new_direct_found or new_mobile_found or new_dm_found:
+                last_provider_used = provider.name
+                logger.info(
+                    "Waterfall provider %s enriched domain %s (emails=%s, mobiles=%s, dms=%s)",
+                    provider.name,
+                    corp_domain,
+                    len(res.emails),
+                    len(res.mobile_phones),
+                    len(res.decision_makers),
+                    extra={"provider": provider.name, "domain": corp_domain},
+                )
+    finally:
+        if owned_client is not None:
+            await owned_client.aclose()
 
     return WaterfallResult(
         emails=accumulated_emails,
