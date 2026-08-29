@@ -71,4 +71,26 @@ def lead_score(result: Result, weights: dict[str, int] | None = None) -> dict:
         plural = "s" if social_count != 1 else ""
         reasons.append(f"{social_count} social profile{plural} ({social_points:+d})")
 
+    # Persisted automation score adjustments (Lead Score / Math Operation node).
+    raw_delta = getattr(result, "score_delta", 0) or 0
+    try:
+        delta = int(raw_delta)
+    except (TypeError, ValueError):
+        delta = 0
+    adj_reasons = getattr(result, "score_adjustment_reasons", None)
+    if isinstance(adj_reasons, list) and adj_reasons:
+        for item in adj_reasons:
+            if isinstance(item, dict):
+                pts = item.get("delta")
+                label = str(item.get("reason") or "automation adjustment").strip()
+                if isinstance(pts, (int, float)) and pts != 0:
+                    reasons.append(f"{label} ({int(pts):+d})")
+                elif label:
+                    reasons.append(label)
+            elif item:
+                reasons.append(str(item))
+    elif delta != 0:
+        reasons.append(f"automation score adjustment ({delta:+d})")
+
+    total += delta
     return {"value": max(0, min(100, total)), "reasons": reasons}
