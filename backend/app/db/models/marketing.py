@@ -52,6 +52,9 @@ ENROLLMENT_RUNNING_STATUSES = frozenset({"pending", "active", "waiting"})
 
 MESSAGE_DIRECTIONS = ("outbound", "inbound", "bounce")
 MESSAGE_STATUSES = ("sent", "failed", "replied", "bounced")
+MESSAGE_CHANNELS = ("email", "whatsapp")
+TASK_STATUSES = ("open", "done", "skipped")
+TASK_PLATFORMS = ("linkedin", "instagram", "facebook", "twitter", "other")
 
 DEFAULT_SEND_WINDOW: dict = {
     "enabled": False,
@@ -216,7 +219,12 @@ class AutomationMessage(AppBase):
     )
 
     direction: Mapped[str] = mapped_column(String(20), default="outbound")
-    recipient_email: Mapped[str] = mapped_column(String(255))
+    channel: Mapped[str] = mapped_column(
+        String(20), default="email", server_default="email", index=True
+    )
+    provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    recipient_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    recipient_phone: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     sender_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     subject: Mapped[str] = mapped_column(String(500), default="")
     body_text: Mapped[str] = mapped_column(Text, default="")
@@ -300,4 +308,48 @@ class AutomationNodeQueue(AppBase):
     next_execute_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     enqueued_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class FollowUpTask(AppBase):
+    """Manual social DM / follow-up task created by `social_dm` automation nodes."""
+
+    __tablename__ = "follow_up_tasks"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    automation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    enrollment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automation_enrollments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    result_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("results.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    node_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    platform: Mapped[str] = mapped_column(String(32), default="linkedin", server_default="linkedin")
+    target_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    title: Mapped[str] = mapped_column(String(255), default="Social Follow-Up")
+    message_text: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), default="open", server_default="open", index=True
+    )
+
+    api_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    api_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    api_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
