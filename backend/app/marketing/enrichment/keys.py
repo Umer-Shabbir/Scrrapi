@@ -37,6 +37,18 @@ ENRICHMENT_KEY_SPECS: list[tuple[str, str, str, str]] = [
         "opencorporates_api_key",
         "registry",
     ),
+    (
+        "nzbnApiKey",
+        "enrichment_nzbn_api_key",
+        "nzbn_api_key",
+        "registry",
+    ),
+    (
+        "abrGuid",
+        "enrichment_abr_guid",
+        "abr_guid",
+        "registry",
+    ),
 ]
 
 _BY_API_FIELD = {spec[0]: spec for spec in ENRICHMENT_KEY_SPECS}
