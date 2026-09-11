@@ -91,31 +91,38 @@ def exchange_code_for_tokens(code: str) -> dict[str, Any]:
     if not google_oauth_configured():
         raise GmailOAuthError("Google OAuth is not configured on the server")
 
-    with httpx.Client(timeout=20.0) as client:
-        token_resp = client.post(
-            GOOGLE_TOKEN_ENDPOINT,
-            data={
-                "code": code,
-                "client_id": settings.google_oauth_client_id,
-                "client_secret": settings.google_oauth_client_secret,
-                "redirect_uri": settings.google_oauth_redirect_uri,
-                "grant_type": "authorization_code",
-            },
-        )
-        if token_resp.status_code >= 400:
-            raise GmailOAuthError(f"Google token exchange failed: {token_resp.text[:300]}")
-        tokens = token_resp.json()
-        access_token = tokens.get("access_token")
-        if not access_token:
-            raise GmailOAuthError("Google token response did not include an access_token")
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            token_resp = client.post(
+                GOOGLE_TOKEN_ENDPOINT,
+                data={
+                    "code": code,
+                    "client_id": settings.google_oauth_client_id,
+                    "client_secret": settings.google_oauth_client_secret,
+                    "redirect_uri": settings.google_oauth_redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            if token_resp.status_code >= 400:
+                raise GmailOAuthError(f"Google token exchange failed: {token_resp.text[:300]}")
+            tokens = token_resp.json()
+            access_token = tokens.get("access_token")
+            if not access_token:
+                raise GmailOAuthError("Google token response did not include an access_token")
 
-        userinfo_resp = client.get(
-            GOOGLE_USERINFO_ENDPOINT,
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
-        if userinfo_resp.status_code >= 400:
-            raise GmailOAuthError(f"Google userinfo request failed: {userinfo_resp.text[:300]}")
-        userinfo = userinfo_resp.json()
+            userinfo_resp = client.get(
+                GOOGLE_USERINFO_ENDPOINT,
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            if userinfo_resp.status_code >= 400:
+                raise GmailOAuthError(
+                    f"Google userinfo request failed: {userinfo_resp.text[:300]}"
+                )
+            userinfo = userinfo_resp.json()
+    except httpx.HTTPError as exc:
+        raise GmailOAuthError(f"Google OAuth network error: {exc}") from exc
+    except ValueError as exc:
+        raise GmailOAuthError("Google OAuth returned an invalid JSON response") from exc
 
     email = userinfo.get("email")
     if not email:
@@ -141,19 +148,30 @@ def refresh_access_token(creds: dict[str, Any]) -> dict[str, Any]:
     if not google_oauth_configured():
         raise GmailOAuthError("Google OAuth client credentials are missing on the server.")
 
-    with httpx.Client(timeout=20.0) as client:
-        resp = client.post(
-            GOOGLE_TOKEN_ENDPOINT,
-            data={
-                "client_id": settings.google_oauth_client_id,
-                "client_secret": settings.google_oauth_client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            },
-        )
-        if resp.status_code >= 400:
-            raise GmailOAuthError(f"Google token refresh failed: {resp.text[:300]}")
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            resp = client.post(
+                GOOGLE_TOKEN_ENDPOINT,
+                data={
+                    "client_id": settings.google_oauth_client_id,
+                    "client_secret": settings.google_oauth_client_secret,
+                    "refresh_token": refresh_token,
+                    "grant_type": "refresh_token",
+                },
+            )
+    except httpx.HTTPError as exc:
+        raise GmailOAuthError(f"Google token refresh network error: {exc}") from exc
+    if resp.status_code >= 400:
+        body = (resp.text or "")[:300]
+        if "invalid_grant" in body.lower():
+            raise GmailOAuthError(
+                "Gmail refresh token was revoked or expired (invalid_grant); please reconnect."
+            )
+        raise GmailOAuthError(f"Google token refresh failed ({resp.status_code}): {body}")
+    try:
         tokens = resp.json()
+    except ValueError as exc:
+        raise GmailOAuthError("Google token refresh returned invalid JSON") from exc
 
     access_token = tokens.get("access_token")
     if not access_token:

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from app.marketing.crypto import decrypt_json, encrypt_json
-from app.marketing.gmail_oauth import ensure_valid_gmail_creds
+from app.marketing.gmail_oauth import GmailOAuthError, ensure_valid_gmail_creds
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -52,30 +52,56 @@ class SendResult:
     provider_thread_id: str | None = None
 
 
+def _clean_header(value: str | None) -> str:
+    """Collapse CR/LF so scraped tokens cannot break MIME headers or inject headers."""
+    if not value:
+        return ""
+    return " ".join(str(value).replace("\r", " ").replace("\n", " ").split()).strip()
+
+
+def _gmail_error_detail(resp: httpx.Response) -> str:
+    try:
+        payload = resp.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict) and err.get("message"):
+            return str(err["message"])[:250]
+        if isinstance(err, str) and err.strip():
+            return err.strip()[:250]
+    return (resp.text or "").replace("\n", " ").strip()[:250]
+
+
 def build_mime_message(outbound: OutboundEmail) -> tuple[EmailMessage, str]:
+    to_addr = _clean_header(outbound.to)
+    if not to_addr or "@" not in to_addr:
+        raise MailerError(f"Invalid recipient email address: {outbound.to!r}")
+    from_addr = _clean_header(outbound.from_email)
+    from_name = _clean_header(outbound.from_name)
+    subject = _clean_header(outbound.subject)
+    in_reply_to = _clean_header(outbound.in_reply_to)
+    references = _clean_header(outbound.references)
+
     msg = EmailMessage()
-    domain = outbound.from_email.split("@", 1)[1] if "@" in outbound.from_email else "localhost"
-    message_id = outbound.rfc_message_id or make_msgid(domain=domain)
+    domain = from_addr.split("@", 1)[1] if "@" in from_addr else "localhost"
+    message_id = _clean_header(outbound.rfc_message_id) or make_msgid(domain=domain)
 
     msg["Message-ID"] = message_id
-    msg["From"] = (
-        formataddr((outbound.from_name, outbound.from_email))
-        if outbound.from_name
-        else outbound.from_email
-    )
-    msg["To"] = outbound.to
-    msg["Subject"] = outbound.subject
-    if outbound.in_reply_to:
-        msg["In-Reply-To"] = outbound.in_reply_to
-    if outbound.references:
-        msg["References"] = outbound.references
-    elif outbound.in_reply_to:
-        msg["References"] = outbound.in_reply_to
+    msg["From"] = formataddr((from_name, from_addr)) if from_name else from_addr
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+    if references:
+        msg["References"] = references
+    elif in_reply_to:
+        msg["References"] = in_reply_to
     unsub_parts: list[str] = []
     if outbound.unsubscribe_url:
-        unsub_parts.append(f"<{outbound.unsubscribe_url}>")
+        unsub_parts.append(f"<{_clean_header(outbound.unsubscribe_url)}>")
     if outbound.unsubscribe_mailto:
-        unsub_parts.append(f"<mailto:{outbound.unsubscribe_mailto}?subject=Unsubscribe>")
+        unsub_parts.append(f"<mailto:{_clean_header(outbound.unsubscribe_mailto)}?subject=Unsubscribe>")
     if unsub_parts:
         msg["List-Unsubscribe"] = ", ".join(unsub_parts)
         if outbound.unsubscribe_url:
@@ -87,28 +113,71 @@ def build_mime_message(outbound: OutboundEmail) -> tuple[EmailMessage, str]:
     return msg, message_id
 
 
+VALID_MAIL_SECURITY_MODES = ("ssl", "starttls", "none")
+
+
+def _normalize_mail_security(raw: Any, default: str) -> str:
+    sec = str(raw if raw is not None else default).strip().lower()
+    if not sec:
+        return default
+    if sec == "tls":
+        return "starttls"
+    if sec not in VALID_MAIL_SECURITY_MODES:
+        raise MailerError(
+            f"Invalid mail security mode '{sec}' (expected ssl, starttls, or none)"
+        )
+    return sec
+
+
+def _parse_mail_port(raw: Any, default: int, label: str) -> int:
+    if raw is None or raw == "":
+        return default
+    try:
+        port = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise MailerError(f"Invalid {label} port: {raw!r}") from exc
+    if port < 1 or port > 65535:
+        raise MailerError(f"{label} port must be between 1 and 65535 (got {port})")
+    return port
+
+
+def _format_smtp_error(prefix: str, exc: Exception) -> str:
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return f"{prefix}: authentication failed (check username/password or app password)"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return f"{prefix}: recipient rejected by server ({exc.recipients})"
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return f"{prefix}: sender rejected by server ({exc.sender})"
+    return f"{prefix}: {exc}"
+
+
 def _open_smtp(creds: dict[str, Any]) -> smtplib.SMTP:
     host = str(creds.get("smtp_host") or "").strip()
-    port = int(creds.get("smtp_port") or 587)
-    security = str(creds.get("smtp_security") or "starttls").lower()
-    username = str(creds.get("smtp_username") or "").strip()
-    password = str(creds.get("smtp_password") or "")
     if not host:
         raise MailerError("SMTP host is missing")
+    port = _parse_mail_port(creds.get("smtp_port"), 587, "SMTP")
+    security = _normalize_mail_security(creds.get("smtp_security"), "starttls")
+    username = str(creds.get("smtp_username") or "").strip()
+    password = str(creds.get("smtp_password") or "")
 
     ctx = ssl.create_default_context()
     if security == "ssl":
         server: smtplib.SMTP = smtplib.SMTP_SSL(host, port, timeout=_DEFAULT_TIMEOUT_S, context=ctx)
-        server.ehlo()
     else:
         server = smtplib.SMTP(host, port, timeout=_DEFAULT_TIMEOUT_S)
+    try:
         server.ehlo()
         if security == "starttls":
             server.starttls(context=ctx)
             server.ehlo()
-
-    if username:
-        server.login(username, password)
+        if username:
+            server.login(username, password)
+    except Exception:
+        try:
+            server.close()
+        except Exception:  # noqa: BLE001
+            pass
+        raise
     return server
 
 
@@ -117,15 +186,23 @@ def send_via_smtp(creds: dict[str, Any], outbound: OutboundEmail) -> SendResult:
     try:
         with _open_smtp(creds) as server:
             server.send_message(msg)
+    except MailerError:
+        raise
     except (smtplib.SMTPException, OSError) as exc:
-        raise MailerError(f"SMTP send failed: {exc}") from exc
+        raise MailerError(_format_smtp_error("SMTP send failed", exc)) from exc
     return SendResult(rfc_message_id=message_id, provider_message_id=message_id)
 
 
 def send_via_gmail_api(
     creds: dict[str, Any], outbound: OutboundEmail
 ) -> tuple[SendResult, dict[str, Any], bool]:
-    creds, refreshed = ensure_valid_gmail_creds(creds)
+    try:
+        creds, refreshed = ensure_valid_gmail_creds(creds)
+    except GmailOAuthError as exc:
+        raise MailerError(f"Gmail OAuth error: {exc}") from exc
+    access_token = str(creds.get("access_token") or "").strip()
+    if not access_token:
+        raise MailerError("Gmail OAuth access token is missing; please reconnect the account.")
     msg, message_id = build_mime_message(outbound)
     raw_b64 = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
     payload: dict[str, Any] = {"raw": raw_b64}
@@ -136,15 +213,25 @@ def send_via_gmail_api(
         with httpx.Client(timeout=_DEFAULT_TIMEOUT_S) as client:
             resp = client.post(
                 f"{GMAIL_API_BASE}/messages/send",
-                headers={"Authorization": f"Bearer {creds['access_token']}"},
+                headers={"Authorization": f"Bearer {access_token}"},
                 json=payload,
             )
     except httpx.HTTPError as exc:
         raise MailerError(f"Gmail API network error: {exc}") from exc
 
     if resp.status_code >= 400:
-        raise MailerError(f"Gmail API send failed ({resp.status_code}): {resp.text[:300]}")
-    data = resp.json()
+        detail = _gmail_error_detail(resp)
+        if resp.status_code == 429:
+            raise MailerError(f"Gmail API rate limited (429): {detail}")
+        if resp.status_code in {401, 403}:
+            raise MailerError(f"Gmail API auth error ({resp.status_code}): {detail}")
+        raise MailerError(f"Gmail API send failed ({resp.status_code}): {detail}")
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise MailerError("Gmail API returned a non-JSON response") from exc
+    if not isinstance(data, dict):
+        raise MailerError("Gmail API returned an unexpected response payload")
     return (
         SendResult(
             rfc_message_id=message_id,
@@ -171,29 +258,37 @@ def test_smtp_connection(creds: dict[str, Any]) -> None:
     try:
         with _open_smtp(creds) as server:
             server.noop()
+    except MailerError:
+        raise
     except (smtplib.SMTPException, OSError) as exc:
-        raise MailerError(f"SMTP connection failed: {exc}") from exc
+        raise MailerError(_format_smtp_error("SMTP connection failed", exc)) from exc
 
 
 def open_imap(creds: dict[str, Any]) -> imaplib.IMAP4:
     host = str(creds.get("imap_host") or "").strip()
-    port = int(creds.get("imap_port") or 993)
-    security = str(creds.get("imap_security") or "ssl").lower()
-    username = str(creds.get("imap_username") or creds.get("smtp_username") or "").strip()
-    password = str(creds.get("imap_password") or creds.get("smtp_password") or "")
     if not host:
         raise MailerError("IMAP host is missing")
+    port = _parse_mail_port(creds.get("imap_port"), 993, "IMAP")
+    security = _normalize_mail_security(creds.get("imap_security"), "ssl")
+    username = str(creds.get("imap_username") or creds.get("smtp_username") or "").strip()
+    password = str(creds.get("imap_password") or creds.get("smtp_password") or "")
 
     ctx = ssl.create_default_context()
     if security == "ssl":
         client: imaplib.IMAP4 = imaplib.IMAP4_SSL(host, port, ssl_context=ctx)
     else:
         client = imaplib.IMAP4(host, port)
+    try:
         if security == "starttls":
             client.starttls(ssl_context=ctx)
-
-    if username:
-        client.login(username, password)
+        if username:
+            client.login(username, password)
+    except Exception:
+        try:
+            client.logout()
+        except Exception:  # noqa: BLE001
+            pass
+        raise
     return client
 
 
@@ -204,20 +299,30 @@ def test_imap_connection(creds: dict[str, Any]) -> None:
             client.select("INBOX", readonly=True)
         finally:
             client.logout()
+    except MailerError:
+        raise
     except (imaplib.IMAP4.error, OSError) as exc:
         raise MailerError(f"IMAP connection failed: {exc}") from exc
 
 
 def test_gmail_api_connection(creds: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    creds, refreshed = ensure_valid_gmail_creds(creds)
+    try:
+        creds, refreshed = ensure_valid_gmail_creds(creds)
+    except GmailOAuthError as exc:
+        raise MailerError(f"Gmail OAuth error: {exc}") from exc
+    access_token = str(creds.get("access_token") or "").strip()
+    if not access_token:
+        raise MailerError("Gmail OAuth access token is missing; please reconnect the account.")
     try:
         with httpx.Client(timeout=_DEFAULT_TIMEOUT_S) as client:
             resp = client.get(
                 f"{GMAIL_API_BASE}/profile",
-                headers={"Authorization": f"Bearer {creds['access_token']}"},
+                headers={"Authorization": f"Bearer {access_token}"},
             )
     except httpx.HTTPError as exc:
         raise MailerError(f"Gmail API network error: {exc}") from exc
     if resp.status_code >= 400:
-        raise MailerError(f"Gmail API profile check failed ({resp.status_code}): {resp.text[:300]}")
+        raise MailerError(
+            f"Gmail API profile check failed ({resp.status_code}): {_gmail_error_detail(resp)}"
+        )
     return creds, refreshed
