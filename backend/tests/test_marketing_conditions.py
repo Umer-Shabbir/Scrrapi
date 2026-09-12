@@ -156,3 +156,79 @@ def test_graph_validates_new_condition_rules() -> None:
     res = validate_graph(graph, {}, has_lead_set=True)
     assert res["valid"] is False
     assert any("value" in e["message"].lower() for e in res["errors"])
+
+
+def test_condition_hardening_webhook_scope_mx_branch_allowlist_and_reply_history() -> None:
+    db, _user, auto, enr, res = _setup_db()
+    try:
+        # 1) webhook_succeeded must NOT false-match a send_gmail last_node ok=True
+        enr.node_state_json = {"last_node": {"id": "e1", "type": "send_gmail", "ok": True}}
+        assert not evaluate_condition({"ruleType": "webhook_succeeded"}, enr, res, db=db)
+        assert not evaluate_condition({"ruleType": "webhook_failed"}, enr, res, db=db)
+
+        # 2) mx_valid / mx_invalid trust verify_email_mx's recorded branch directly
+        # (even if a disposable domain has valid DNS MX records)
+        enr.node_state_json = {
+            "last_node": {"id": "m1", "type": "verify_email_mx", "branch": "invalid"}
+        }
+        assert not evaluate_condition({"ruleType": "mx_valid"}, enr, res, db=db)
+        assert evaluate_condition({"ruleType": "mx_invalid"}, enr, res, db=db)
+
+        # 3) reply_contains searches earlier inbound replies, not just the latest one
+        db.add(
+            AutomationMessage(
+                automation_id=auto.id,
+                enrollment_id=enr.id,
+                node_id="e1",
+                direction="inbound",
+                recipient_email="me@agency.example",
+                sender_email="info@acme.example",
+                subject="Re: Intro",
+                body_text="Thanks!",
+                status="replied",
+                sent_at=utc_now(),
+            )
+        )
+        db.commit()
+        assert evaluate_condition(
+            {"ruleType": "reply_contains", "value": "pricing"}, enr, res, db=db
+        )
+
+        # 4) Disallowed internal attributes rejected by field allowlist
+        assert not evaluate_condition(
+            {"ruleType": "has_field", "field": "job_id"}, enr, res, db=db
+        )
+        assert not evaluate_condition(
+            {"ruleType": "field_contains", "field": "__dict__", "value": "a"}, enr, res, db=db
+        )
+    finally:
+        db.close()
+
+    # 5) Graph validation catches non-numeric value, bad field, and negative waitForReplyHours
+    bad_graph = {
+        "nodes": [
+            {"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "data": {}},
+            {
+                "id": "c1",
+                "type": "condition",
+                "position": {"x": 0, "y": 100},
+                "data": {"ruleType": "rating_gte", "value": "abc", "waitForReplyHours": -2},
+            },
+            {
+                "id": "c2",
+                "type": "condition",
+                "position": {"x": 0, "y": 200},
+                "data": {"ruleType": "has_field", "field": "job_id"},
+            },
+        ],
+        "edges": [
+            {"id": "1", "source": "s", "target": "c1"},
+            {"id": "2", "source": "s", "target": "c2"},
+        ],
+    }
+    vres = validate_graph(bad_graph, {}, has_lead_set=True)
+    assert vres["valid"] is False
+    msgs = " ".join(e["message"] or "" for e in vres["errors"]).lower()
+    assert "number" in msgs
+    assert "negative" in msgs
+    assert "unsupported lead field" in msgs

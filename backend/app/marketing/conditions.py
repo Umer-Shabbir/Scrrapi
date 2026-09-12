@@ -55,6 +55,51 @@ FIELD_REQUIRED_RULES = frozenset(
     {"has_field", "field_empty", "field_contains", "field_equals"}
 )
 
+NUMERIC_VALUE_RULES = frozenset(
+    {
+        "rating_gte",
+        "rating_lte",
+        "reviews_gte",
+        "score_gte",
+        "score_lte",
+        "emails_sent_gte",
+        "webhook_status_equals",
+    }
+)
+
+ALLOWED_LEAD_CONDITION_FIELDS = frozenset(
+    {
+        "name",
+        "email",
+        "phone",
+        "mobile_phone",
+        "website",
+        "decision_maker",
+        "address",
+        "city",
+        "state",
+        "country",
+        "zip_code",
+        "category",
+        "pain_points",
+        "ai_icebreaker",
+        "tech_stack",
+        "sentiment_label",
+        "status",
+        "email_source",
+        "phone_source",
+        "facebook",
+        "instagram",
+        "linkedin",
+        "twitter",
+        "youtube",
+        "tiktok",
+        "whatsapp",
+        "other_socials",
+        "tags",
+    }
+)
+
 VALUE_REQUIRED_RULES = frozenset(
     {
         "field_contains",
@@ -68,6 +113,11 @@ VALUE_REQUIRED_RULES = frozenset(
         "webhook_response_contains",
         "site_audit_has_issue",
         "in_variant",
+        "rating_gte",
+        "rating_lte",
+        "reviews_gte",
+        "score_gte",
+        "score_lte",
     }
 )
 
@@ -94,7 +144,32 @@ GENERAL_LEAD_RULES: tuple[str, ...] = (
 
 RULES_BY_PARENT_TYPE: dict[str, tuple[str, ...]] = {
     "start": GENERAL_LEAD_RULES,
+    "schedule_trigger": GENERAL_LEAD_RULES,
     "update_lead": GENERAL_LEAD_RULES,
+    "lead_score_op": (
+        "score_gte",
+        "score_lte",
+        "parent_enriched",
+        "parent_skipped",
+        "tag_contains",
+    ),
+    "send_whatsapp": (
+        "has_replied",
+        "not_replied",
+        "reply_contains",
+        "parent_enriched",
+        "parent_skipped",
+        "parent_failed",
+        "tag_contains",
+    ),
+    "social_dm": (
+        "parent_enriched",
+        "parent_skipped",
+        "parent_failed",
+        "tag_contains",
+        "has_field",
+    ),
+    "sheets_append": ("parent_enriched", "parent_skipped", "parent_failed", "tag_contains"),
     "move_to_lead_set": ("parent_enriched", "parent_failed", "tag_contains", "status_equals"),
     "send_gmail": (
         "has_replied",
