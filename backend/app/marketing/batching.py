@@ -1,6 +1,8 @@
 """Per-node batching, post-batch cooldown (with jitter), backpressure, and indexed FIFO outbox.
 
-Every node in an automation graph obeys the same execution contract:
+The `start` entry node is a pure Lead Set pool (no batch size, delay, jitter,
+outbox cap, or item timeout). Every downstream worker node pulls from `start`
+(or from its upstream node's FIFO outbox) according to its own batch contract:
 1. Accepts at most one batch (up to `batchSize` items) at a time.
 2. Processes that batch completely (with optional `batchItemTimeoutMinutes` to
    quarantine stuck items) before entering its post-batch cooldown
@@ -55,11 +57,15 @@ _UNIT_SECONDS: dict[str, float] = {
 }
 
 # Smart per-node defaults used whenever a node does not override batch fields explicitly.
+# `start` is intentionally excluded — it is a pure Lead Set pool, never batched.
 DEFAULT_BATCH_BY_NODE_TYPE: dict[str, tuple[int, float, str]] = {
-    "start": (50, 0.0, "seconds"),
     "stop": (50, 0.0, "seconds"),
     "send_gmail": (5, 60.0, "seconds"),
     "send_smtp": (5, 60.0, "seconds"),
+    "send_whatsapp": (5, 30.0, "seconds"),
+    "social_dm": (5, 20.0, "seconds"),
+    "sheets_append": (10, 5.0, "seconds"),
+    "lead_score_op": (25, 0.0, "seconds"),
     "deep_crawl": (3, 15.0, "seconds"),
     "find_website": (5, 10.0, "seconds"),
     "registry_lookup": (5, 10.0, "seconds"),
@@ -564,8 +570,12 @@ def topological_node_order(
     nodes_by_id: dict[str, dict[str, Any]],
     outgoing: dict[str, list[dict]],
 ) -> list[str]:
-    """Return BFS topological order starting from `start` so upstream flows cleanly downstream."""
-    starts = [nid for nid, n in nodes_by_id.items() if n.get("type") == "start"]
+    """Return BFS topological order starting from entry nodes (`start` / `schedule_trigger`)."""
+    starts = [
+        nid
+        for nid, n in nodes_by_id.items()
+        if n.get("type") in {"start", "schedule_trigger"}
+    ]
     ordered: list[str] = []
     seen: set[str] = set()
     q: deque[str] = deque(starts)
@@ -639,8 +649,49 @@ def compute_node_queue_telemetry(
 
     telemetry: dict[str, dict[str, Any]] = {}
     for nid, node in nodes_by_id.items():
-        cfg = get_node_batch_settings(node.get("data"), node_type=str(node.get("type") or ""))
+        ntype = str(node.get("type") or "")
         rt = get_node_runtime(runtime, nid)
+
+        if ntype in {"start", "schedule_trigger"}:
+            paused = bool(rt.get("paused"))
+            entry_tel: dict[str, Any] = {
+                "status": "paused" if paused else "idle",
+                "paused": paused,
+                "accepting": not paused,
+                "blockReason": "paused" if paused else None,
+                "batchSize": 0,
+                "batchDelayAmount": 0.0,
+                "batchDelayUnit": DEFAULT_BATCH_DELAY_UNIT,
+                "batchDelayJitterMin": 0.0,
+                "batchDelayJitterMax": 0.0,
+                "maxOutboxBatches": 0,
+                "backpressureMode": "outbox",
+                "batchItemTimeoutMinutes": 0.0,
+                "cooldownUntil": None,
+                "cooldownRemainingS": 0,
+                "appliedCooldownSeconds": None,
+                "lastBatchCompletedAt": None,
+                "activeBatchId": None,
+                "inBatchCount": 0,
+                "waitingInNodeCount": 0,
+                "inboxCount": inbox_counts.get(nid, 0),
+                "inboxBatches": 0,
+                "outboxCount": 0,
+                "outboxBatches": 0,
+                "totalBatchesProcessed": 0,
+                "totalItemsProcessed": 0,
+                "totalTimedOutItems": 0,
+                "lastBatchCount": 0,
+            }
+            if ntype == "schedule_trigger":
+                entry_tel["nextRunAt"] = rt.get("nextRunAt")
+                entry_tel["lastRunAt"] = rt.get("lastRunAt")
+                entry_tel["lastEnrolledCount"] = int(rt.get("lastEnrolledCount") or 0)
+                entry_tel["lastError"] = rt.get("lastError")
+            telemetry[nid] = entry_tel
+            continue
+
+        cfg = get_node_batch_settings(node.get("data"), node_type=ntype)
         in_batch = in_batch_counts.get(nid, 0)
         ob_by_tgt = {
             tgt: len(bset)

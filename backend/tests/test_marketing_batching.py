@@ -168,8 +168,10 @@ def test_single_node_accepts_one_batch_then_serves_delay(
     tel = compute_node_queue_telemetry(db_session, auto, nodes_by_id, t0)
     assert tel["u1"]["status"] == "cooldown"
     assert tel["u1"]["cooldownRemainingS"] == 30
-    assert tel["u1"]["inboxCount"] == 3
-    assert tel["s1"]["outboxCount"] == 3
+    assert tel["u1"]["inboxCount"] == 0
+    assert tel["s1"]["inboxCount"] == 3
+    assert tel["s1"]["outboxCount"] == 0
+    assert tel["s1"]["batchSize"] == 0
 
     # t=29s: still cooling down, must NOT accept next batch
     run_automation_batch(db_session, auto, now_utc=t0 + timedelta(seconds=29))
@@ -453,6 +455,17 @@ def test_validate_graph_checks_batch_settings() -> None:
                 "type": "start",
                 "position": {"x": 0, "y": 0},
                 "data": {
+                    # Legacy/stray batch settings on Start are ignored (not validated)
+                    "batchSize": 0,
+                    "batchDelayAmount": -5,
+                    "batchDelayUnit": "weeks",
+                },
+            },
+            {
+                "id": "u1",
+                "type": "update_lead",
+                "position": {"x": 0, "y": 100},
+                "data": {
                     "batchSize": 0,
                     "batchDelayAmount": -5,
                     "batchDelayUnit": "weeks",
@@ -462,12 +475,14 @@ def test_validate_graph_checks_batch_settings() -> None:
                     "backpressureMode": "invalid_mode",
                     "batchItemTimeoutMinutes": -3,
                 },
-            }
+            },
         ],
-        "edges": [],
+        "edges": [{"id": "e1", "source": "s1", "target": "u1"}],
     }
     res = validate_graph(bad_graph, {}, has_lead_set=True)
     assert res["valid"] is False
+    # All errors must belong to worker node u1, never Start node s1
+    assert all(e["nodeId"] != "s1" for e in res["errors"])
     msgs = " ".join(e["message"] for e in res["errors"])
     assert "Batch size" in msgs
     assert "cannot be negative" in msgs
@@ -699,10 +714,11 @@ def test_send_gmail_retry_in_batch_holds_node_and_timeout_unblocks(
 
     nodes_by_id, _ = index_graph(graph)
     tel = compute_node_queue_telemetry(db_session, auto, nodes_by_id, t0)
-    # L1 sent, L2 hit min_send_interval_s -> stays in_batch, L3 still in inbox!
+    # L1 sent, L2 hit min_send_interval_s -> stays in_batch, L3 still waiting in Start pool!
     assert tel["e1"]["status"] == "processing"
     assert tel["e1"]["inBatchCount"] == 1
-    assert tel["e1"]["inboxCount"] == 1
+    assert tel["e1"]["inboxCount"] == 0
+    assert tel["s1"]["inboxCount"] == 1
 
     # At t+3min (> 2m timeout), L2 is quarantined with batch_timeout so batch closes
     res = run_automation_batch(db_session, auto, now_utc=t0 + timedelta(minutes=3))
@@ -744,7 +760,7 @@ def test_node_control_apis_and_edge_queues(db_session: Session, test_user: User)
                     "id": "s1",
                     "type": "start",
                     "position": {"x": 0, "y": 0},
-                    "data": {"batchSize": 10},
+                    "data": {},
                 },
                 {
                     "id": "A",
@@ -753,15 +769,27 @@ def test_node_control_apis_and_edge_queues(db_session: Session, test_user: User)
                     "data": {
                         "addTags": ["done"],
                         "batchSize": 1,
+                        "batchDelayAmount": 10,
+                        "batchDelayUnit": "seconds",
+                    },
+                },
+                {
+                    "id": "B",
+                    "type": "update_lead",
+                    "position": {"x": 0, "y": 200},
+                    "data": {
+                        "addTags": ["done_b"],
+                        "batchSize": 1,
                         "batchDelayAmount": 300,
                         "batchDelayUnit": "seconds",
                     },
                 },
-                {"id": "end", "type": "stop", "position": {"x": 0, "y": 200}, "data": {}},
+                {"id": "end", "type": "stop", "position": {"x": 0, "y": 300}, "data": {}},
             ],
             "edges": [
                 {"id": "edge-s-a", "source": "s1", "target": "A"},
-                {"id": "edge-a-end", "source": "A", "target": "end"},
+                {"id": "edge-a-b", "source": "A", "target": "B"},
+                {"id": "edge-b-end", "source": "B", "target": "end"},
             ],
         }
         auto = Automation(
@@ -775,15 +803,21 @@ def test_node_control_apis_and_edge_queues(db_session: Session, test_user: User)
         db_session.add(auto)
         db_session.commit()
 
+        # t=0s: A pulls L1 -> B pulls L1 & cools 300s; L2 & L3 remain in Start pool
         run_automation_batch(db_session, auto, now_utc=t0)
+        # t=10s: A pulls L2 -> B is cooling, so L2 sits in A's outbox on edge-a-b; L3 in Start pool
+        run_automation_batch(db_session, auto, now_utc=t0 + timedelta(seconds=10))
 
         detail = client.get(f"/api/marketing/automations/{auto.id}").json()
-        assert detail["edgeQueues"]["edge-s-a"] == {"count": 2, "batches": 1}
+        assert "edge-s-a" not in detail["edgeQueues"]
+        assert detail["edgeQueues"]["edge-a-b"] == {"count": 1, "batches": 1}
+        assert detail["nodeRuntime"]["s1"]["inboxCount"] == 1
+        assert detail["nodeRuntime"]["s1"]["outboxCount"] == 0
         assert detail["nodeRuntime"]["A"]["status"] == "cooldown"
 
-        q_resp = client.get(f"/api/marketing/automations/{auto.id}/nodes/A/queues")
+        q_resp = client.get(f"/api/marketing/automations/{auto.id}/nodes/s1/queues")
         assert q_resp.status_code == 200
-        assert len(q_resp.json()["inbox"]) == 2
+        assert len(q_resp.json()["inbox"]) == 1
 
         pause_resp = client.post(f"/api/marketing/automations/{auto.id}/nodes/A/toggle-pause")
         assert pause_resp.status_code == 200
@@ -800,12 +834,102 @@ def test_node_control_apis_and_edge_queues(db_session: Session, test_user: User)
         app.dependency_overrides.clear()
 
 
-def test_smart_defaults_by_node_type() -> None:
-    from app.marketing.batching import get_node_batch_settings
+def test_start_ignores_batch_size_and_delay_and_supports_pause(
+    db_session: Session, test_user: User
+) -> None:
+    """The 2nd node pulls directly from Start using its own batch size & delay,
+    completely ignoring any leftover batchSize/delay on Start. Pausing Start stops
+    further pulling until Start is resumed.
+    """
+    t0 = datetime(2026, 12, 29, 15, 0, 0)
+    ls = LeadSet(id=uuid.uuid4(), owner_id=test_user.id, name="Pull From Start")
+    db_session.add(ls)
+    db_session.commit()
+    _seed_leads(db_session, test_user, ls, ["L1", "L2", "L3", "L4", "L5"], t0)
 
+    graph = {
+        "nodes": [
+            {
+                "id": "s1",
+                "type": "start",
+                "position": {"x": 0, "y": 0},
+                "data": {
+                    # Legacy values that must be ignored completely
+                    "batchSize": 1,
+                    "batchDelayAmount": 999,
+                    "batchDelayUnit": "hours",
+                },
+            },
+            {
+                "id": "A",
+                "type": "update_lead",
+                "position": {"x": 0, "y": 100},
+                "data": {
+                    "addTags": ["pulled"],
+                    "batchSize": 3,
+                    "batchDelayAmount": 15,
+                    "batchDelayUnit": "seconds",
+                },
+            },
+            {"id": "end", "type": "stop", "position": {"x": 0, "y": 200}, "data": {}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "s1", "target": "A"},
+            {"id": "e2", "source": "A", "target": "end"},
+        ],
+    }
+    auto = Automation(
+        id=uuid.uuid4(),
+        owner_id=test_user.id,
+        name="Start Pure Pool Test",
+        lead_set_id=ls.id,
+        status="active",
+        graph_json=graph,
+    )
+    db_session.add(auto)
+    db_session.commit()
+
+    # t=0s: A pulls 3 leads immediately (ignores Start's batchSize=1 and delay=999h)
+    res0 = run_automation_batch(db_session, auto, now_utc=t0)
+    assert _steps_for_node(db_session, auto.id, "A") == ["L1", "L2", "L3"]
+    # nextWakeAt points to A's 15s cooldown even though remaining leads sit in Start's pool
+    assert res0["nextWakeAt"] is not None
+    wake = datetime.fromisoformat(res0["nextWakeAt"])
+    assert wake == t0 + timedelta(seconds=15)
+
+    nodes_by_id, _ = index_graph(graph)
+    tel = compute_node_queue_telemetry(db_session, auto, nodes_by_id, t0)
+    assert tel["s1"]["status"] == "idle"
+    assert tel["s1"]["batchSize"] == 0
+    assert tel["s1"]["inboxCount"] == 2
+    assert tel["s1"]["outboxCount"] == 0
+    assert tel["s1"]["totalBatchesProcessed"] == 0
+
+    # Pause Start -> even after A's cooldown finishes, A does NOT pull L4, L5
+    rt = dict(auto.node_runtime_json or {})
+    rt["s1"] = {**(rt.get("s1") or {}), "paused": True, "status": "paused"}
+    auto.node_runtime_json = rt
+    db_session.commit()
+
+    run_automation_batch(db_session, auto, now_utc=t0 + timedelta(seconds=20))
+    assert _steps_for_node(db_session, auto.id, "A") == ["L1", "L2", "L3"]
+
+    # Resume Start -> A pulls L4, L5
+    rt = dict(auto.node_runtime_json or {})
+    rt["s1"] = {**(rt.get("s1") or {}), "paused": False, "status": "idle"}
+    auto.node_runtime_json = rt
+    db_session.commit()
+
+    run_automation_batch(db_session, auto, now_utc=t0 + timedelta(seconds=25))
+    assert _steps_for_node(db_session, auto.id, "A") == ["L1", "L2", "L3", "L4", "L5"]
+
+
+def test_smart_defaults_by_node_type() -> None:
+    from app.marketing.batching import DEFAULT_BATCH_BY_NODE_TYPE, get_node_batch_settings
+
+    assert "start" not in DEFAULT_BATCH_BY_NODE_TYPE
     assert get_node_batch_settings({}, node_type="send_gmail").batch_size == 5
     assert get_node_batch_settings({}, node_type="send_gmail").delay_amount == 60.0
     assert get_node_batch_settings({}, node_type="deep_crawl").batch_size == 3
     assert get_node_batch_settings({}, node_type="clean_data").batch_size == 25
-    assert get_node_batch_settings({}, node_type="start").batch_size == 50
 
