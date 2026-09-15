@@ -8,9 +8,13 @@ timezone-aware send windows.
 
 from __future__ import annotations
 
+import hashlib
+import html
 import json
 import logging
+import math
 import random
+import re
 import uuid
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -21,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.runtime_settings import get_score_weights
-from app.db.models.lead_set import LeadSetMember
+from app.db.models.lead_set import LeadSet, LeadSetMember
 from app.db.models.marketing import (
     ENROLLMENT_RUNNING_STATUSES,
     ENROLLMENT_TERMINAL_STATUSES,
@@ -53,13 +57,27 @@ from app.marketing.batching import (
     upsert_queue_row,
 )
 from app.marketing.circuit_breaker import effective_daily_limit
-from app.marketing.conditions import REPLY_WAIT_RULES
+from app.marketing.conditions import (
+    ALLOWED_LEAD_CONDITION_FIELDS,
+    REPLY_WAIT_RULES,
+)
 from app.marketing.enrichment.runner import ENRICHMENT_NODE_TYPES, execute_enrichment_node
-from app.marketing.graph import extract_node_account_ids, index_graph, next_node_id
+from app.marketing.graph import (
+    ENTRY_NODE_TYPES,
+    apply_lead_tag_updates,
+    extract_node_account_ids,
+    index_graph,
+    next_node_id,
+    normalize_tag_list,
+)
 from app.marketing.mailers import MailerError, OutboundEmail, send_for_account
+from app.marketing.score_ops import apply_lead_score_op
+from app.marketing.sheets_append import execute_sheets_append_node
+from app.marketing.social_dm import execute_social_dm_node
 from app.marketing.time_utils import utc_now
 from app.marketing.tokens import build_lead_context, extract_primary_email, render_template
 from app.marketing.unsubscribe import build_unsubscribe_url
+from app.marketing.whatsapp import extract_whatsapp_phone, send_whatsapp_for_node
 from app.scraping.common.email_verify import has_mx_record
 from app.scraping.common.generic_email import is_generic_email
 from app.scraping.common.lead_score import lead_score
@@ -203,6 +221,8 @@ def sync_enrollments(
         return 0
     now = now_utc or utc_now()
     start_id = _find_start_node_id(automation.graph_json or {})
+    if not start_id:
+        return 0
 
     existing_keys = set(
         db.execute(
@@ -294,6 +314,300 @@ def sync_enrollments(
     automation.last_synced_at = now
     db.commit()
     return enrolled
+
+
+def _lead_matches_schedule_filter(
+    result: Result,
+    filter_rule: str,
+    filter_value: str,
+    score_weights: dict[str, int] | None,
+) -> bool:
+    rule = (filter_rule or "all").strip().lower()
+    val = (filter_value or "").strip().lower()
+    if rule in {"", "all"}:
+        return True
+    tags_lower = {t.strip().lower() for t in (result.tags or "").split(",") if t.strip()}
+    if rule == "missing_ssl":
+        return "no-ssl" in tags_lower or bool(
+            result.website and result.website.strip().lower().startswith("http://")
+        )
+    if rule == "missing_email":
+        return not (result.email and result.email.strip())
+    if rule == "missing_phone":
+        return not (
+            (result.phone and result.phone.strip())
+            or (result.mobile_phone and result.mobile_phone.strip())
+        )
+    if rule == "is_unclaimed":
+        return bool(result.is_unclaimed)
+    if rule == "has_tag":
+        return bool(val) and val in tags_lower
+    if rule == "not_has_tag":
+        return bool(val) and val not in tags_lower
+    if rule == "status_equals":
+        return bool(val) and (result.status or "").strip().lower() == val
+    if rule == "score_lte":
+        try:
+            thr = float(val) if val else 50.0
+        except ValueError:
+            return False
+        if not math.isfinite(thr):
+            return False
+        return lead_score(result, score_weights)["value"] <= thr
+    if rule == "score_gte":
+        try:
+            thr = float(val) if val else 50.0
+        except ValueError:
+            return False
+        if not math.isfinite(thr):
+            return False
+        return lead_score(result, score_weights)["value"] >= thr
+    if rule == "has_whatsapp":
+        phone, _ = extract_whatsapp_phone(result, fallback_mobile=False, fallback_phone=False)
+        return bool(phone)
+    return False
+
+
+def _make_schedule_dedupe_key(
+    node_id: str, member_key: str, *, bucket: str | None
+) -> str:
+    raw = (
+        f"sched:{node_id}:{bucket}:{member_key}"
+        if bucket
+        else f"sched:{node_id}:{member_key}"
+    )
+    if len(raw) <= 128:
+        return raw
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()
+    prefix = f"sched:{node_id[:12]}:{bucket}:" if bucket else f"sched:{node_id[:12]}:"
+    return f"{prefix}{digest}"[:128]
+
+
+def sync_schedule_triggers(
+    db: Session,
+    automation: Automation,
+    *,
+    now_utc: datetime | None = None,
+    force: bool = False,
+    node_id: str | None = None,
+) -> int:
+    """Evaluate due `schedule_trigger` nodes and batch-enroll matching leads."""
+    from croniter import croniter
+
+    from app.core.scheduling import next_run_after
+
+    now = now_utc or utc_now()
+    nodes_by_id, _ = index_graph(automation.graph_json or {})
+    trigger_nodes = [
+        (nid, n)
+        for nid, n in nodes_by_id.items()
+        if str(n.get("type") or "") == "schedule_trigger" and (node_id is None or nid == node_id)
+    ]
+    if not trigger_nodes:
+        return 0
+
+    runtime = clone_runtime(automation)
+    score_weights = get_score_weights(db)
+    suppression_entries = _load_suppression_entries(db) if automation.respect_suppression else []
+    enrolled_total = 0
+    runtime_dirty = False
+
+    for nid, node in trigger_nodes:
+        data = node.get("data") or {}
+        n_rt = get_node_runtime(runtime, nid)
+        if n_rt.get("paused") and not force:
+            continue
+
+        cron_expr = str(data.get("cronExpression") or "").strip()
+        if not cron_expr or len(cron_expr.split()) != 5 or not croniter.is_valid(cron_expr):
+            n_rt["lastError"] = (
+                "Missing cron expression"
+                if not cron_expr
+                else f"Invalid cron expression '{cron_expr}'"
+            )
+            runtime_dirty = True
+            continue
+
+        tz_name = str(data.get("timezone") or automation.timezone or "UTC").strip() or "UTC"
+        try:
+            ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            n_rt["lastError"] = f"Unknown timezone '{tz_name}'"
+            runtime_dirty = True
+            if not force:
+                continue
+            tz_name = "UTC"
+
+        next_run_raw = n_rt.get("nextRunAt")
+        next_run_dt = parse_iso_utc(next_run_raw) if next_run_raw else None
+
+        if not force:
+            if next_run_dt is None:
+                if not data.get("runOnActivate"):
+                    try:
+                        nxt_dt = next_run_after(cron_expr, tz_name, now)
+                        n_rt["nextRunAt"] = nxt_dt.isoformat()
+                        n_rt["lastError"] = None
+                        runtime_dirty = True
+                    except Exception as exc:  # noqa: BLE001
+                        n_rt["lastError"] = f"Schedule error: {exc}"[:200]
+                        runtime_dirty = True
+                    continue
+            elif next_run_dt > now:
+                continue
+
+        lead_set_id = automation.lead_set_id
+        raw_ls = str(data.get("leadSetId") or "").strip()
+        if raw_ls:
+            try:
+                candidate_ls_id = uuid.UUID(raw_ls)
+            except ValueError:
+                n_rt["lastError"] = "Invalid Lead Set ID configured"
+                runtime_dirty = True
+                continue
+            owned_ls = db.execute(
+                select(LeadSet.id).where(
+                    LeadSet.id == candidate_ls_id,
+                    LeadSet.owner_id == automation.owner_id,
+                )
+            ).scalar_one_or_none()
+            if owned_ls is None:
+                n_rt["lastError"] = "Configured Lead Set was not found or not accessible"
+                runtime_dirty = True
+                continue
+            lead_set_id = owned_ls
+        if not lead_set_id:
+            n_rt["lastError"] = "No Lead Set assigned for this schedule trigger"
+            runtime_dirty = True
+            continue
+
+        try:
+            n_rt["nextRunAt"] = next_run_after(cron_expr, tz_name, now).isoformat()
+            n_rt["lastError"] = None
+        except Exception as exc:  # noqa: BLE001
+            n_rt["nextRunAt"] = (now + timedelta(hours=1)).isoformat()
+            n_rt["lastError"] = f"Schedule error: {exc}"[:200]
+        n_rt["lastRunAt"] = now.isoformat()
+        runtime_dirty = True
+
+        members = db.execute(
+            select(LeadSetMember, Result)
+            .join(Result, Result.id == LeadSetMember.result_id)
+            .where(LeadSetMember.lead_set_id == lead_set_id)
+            .order_by(LeadSetMember.added_at.asc())
+        ).all()
+
+        filter_rule = str(data.get("filterRule") or "all")
+        filter_value = str(data.get("filterValue") or "")
+        allow_reenroll = data.get("allowReenroll") is not False
+        raw_limit = data.get("batchLimit")
+        try:
+            batch_limit = int(raw_limit) if raw_limit not in (None, "") else 500
+        except (TypeError, ValueError):
+            batch_limit = 500
+        batch_limit = max(1, min(10_000, batch_limit))
+
+        bucket = now.strftime("%Y%m%d%H%M")
+        existing_keys = set(
+            db.execute(
+                select(AutomationEnrollment.dedupe_key).where(
+                    AutomationEnrollment.automation_id == automation.id
+                )
+            )
+            .scalars()
+            .all()
+        )
+        active_result_ids = set(
+            db.execute(
+                select(AutomationEnrollment.result_id).where(
+                    AutomationEnrollment.automation_id == automation.id,
+                    AutomationEnrollment.status.in_(tuple(ENROLLMENT_RUNNING_STATUSES)),
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        node_enrolled = 0
+        for idx, (member, result) in enumerate(members):
+            if node_enrolled >= batch_limit:
+                break
+            if result.id in active_result_ids:
+                continue
+            if not _lead_matches_schedule_filter(result, filter_rule, filter_value, score_weights):
+                continue
+            dedupe_key = _make_schedule_dedupe_key(
+                nid,
+                member.dedupe_key,
+                bucket=bucket if allow_reenroll else None,
+            )
+            if dedupe_key in existing_keys:
+                continue
+            existing_keys.add(dedupe_key)
+            active_result_ids.add(result.id)
+
+            if _is_suppressed_lead(automation, result, suppression_entries):
+                continue
+            primary_email = extract_primary_email(result.email)
+            enrollment = AutomationEnrollment(
+                automation_id=automation.id,
+                result_id=result.id,
+                dedupe_key=dedupe_key,
+                recipient_email=primary_email,
+                status="pending",
+                current_node_id=nid,
+                node_state_json={
+                    "_queue": {
+                        "state": "inbox",
+                        "enqueuedAt": now.isoformat(),
+                        "itemIndex": idx,
+                    },
+                    "scheduleTrigger": {
+                        "nodeId": nid,
+                        "cron": cron_expr,
+                        "bucket": bucket,
+                        "filterRule": filter_rule,
+                    },
+                },
+                next_execute_at=now,
+                enrolled_at=now,
+                updated_at=now,
+            )
+            db.add(enrollment)
+            db.flush()
+            upsert_queue_row(
+                db,
+                automation_id=automation.id,
+                enrollment=enrollment,
+                state="inbox",
+                target_node_id=nid,
+                item_index=idx,
+                next_execute_at=now,
+                enqueued_at=now,
+                now_utc=now,
+            )
+            _log_step(
+                db,
+                automation_id=automation.id,
+                enrollment_id=enrollment.id,
+                node_id=nid,
+                node_type="schedule_trigger",
+                outcome="enrolled",
+                summary=f"Scheduled enrollment ({cron_expr}, filter={filter_rule})",
+                details={"bucket": bucket, "filterRule": filter_rule},
+                now_utc=now,
+            )
+            node_enrolled += 1
+            enrolled_total += 1
+
+        n_rt["lastEnrolledCount"] = node_enrolled
+
+    if runtime_dirty:
+        automation.node_runtime_json = runtime
+        db.commit()
+    elif enrolled_total > 0:
+        db.commit()
+    return enrolled_total
 
 
 def can_account_send(account: EmailAccount, now_utc: datetime) -> tuple[bool, datetime | None]:
@@ -395,7 +709,7 @@ def evaluate_condition(
     if rule == "reply_contains":
         if enrollment.replied_at is None or db is None or not expected:
             return False
-        inbound = (
+        inbounds = (
             db.execute(
                 select(AutomationMessage)
                 .where(
@@ -403,15 +717,16 @@ def evaluate_condition(
                     AutomationMessage.direction == "inbound",
                 )
                 .order_by(AutomationMessage.sent_at.desc())
-                .limit(1)
+                .limit(10)
             )
             .scalars()
-            .first()
+            .all()
         )
-        if inbound is None:
-            return False
-        hay = f"{inbound.subject or ''} {inbound.body_text or ''}".lower()
-        return expected.lower() in hay
+        needle = expected.lower()
+        return any(
+            needle in f"{msg.subject or ''} {msg.body_text or ''}".lower()
+            for msg in inbounds
+        )
     if rule == "email_sent_ok":
         return last_outcome == "sent" or bool(
             last.get("ok") is True and last.get("type") in {"send_gmail", "send_smtp"}
@@ -441,11 +756,15 @@ def evaluate_condition(
         )
         return cnt >= threshold_n
 
-    # Webhook outcomes
+    # Webhook outcomes (scoped to webhook node so send_gmail ok=True never false-matches)
     if rule == "webhook_succeeded":
-        return last_outcome == "webhook_sent" or bool(last.get("ok") is True)
+        return last_outcome == "webhook_sent" or bool(
+            last.get("ok") is True and last.get("type") == "webhook"
+        )
     if rule == "webhook_failed":
-        return last_outcome == "failed" or bool(last.get("ok") is False)
+        return (last_outcome == "failed" and last.get("type") == "webhook") or bool(
+            last.get("ok") is False and last.get("type") == "webhook"
+        )
     if rule == "webhook_status_equals":
         return str(last.get("statusCode") or "") == expected
     if rule == "webhook_response_contains":
@@ -469,15 +788,19 @@ def evaluate_condition(
         primary = extract_primary_email(result.email)
         return bool(primary) and not is_generic_email(primary)
     if rule == "mx_valid":
+        if last.get("type") == "verify_email_mx" and last.get("branch") in {"valid", "invalid"}:
+            return last.get("branch") == "valid"
         primary = extract_primary_email(result.email)
-        if not primary:
+        if not primary or "@" not in primary:
             return False
-        return last.get("branch") == "valid" or has_mx_record(primary.split("@", 1)[1])
+        return has_mx_record(primary.split("@", 1)[1])
     if rule == "mx_invalid":
+        if last.get("type") == "verify_email_mx" and last.get("branch") in {"valid", "invalid"}:
+            return last.get("branch") == "invalid"
         primary = extract_primary_email(result.email)
-        if not primary:
+        if not primary or "@" not in primary:
             return True
-        return last.get("branch") == "invalid" or not has_mx_record(primary.split("@", 1)[1])
+        return not has_mx_record(primary.split("@", 1)[1])
     if rule == "site_audit_has_issue":
         return expected.lower() in tags_lower
     if rule == "site_audit_passed":
@@ -500,17 +823,25 @@ def evaluate_condition(
     if rule == "in_variant":
         return (enrollment.variant or "").lower() == expected.lower()
 
-    # General lead fields & scoring
+    # General lead fields & scoring (allowlisted attributes only)
     if rule == "has_field":
+        if field_name not in ALLOWED_LEAD_CONDITION_FIELDS:
+            return False
         val = getattr(result, field_name, None)
         return bool(val and str(val).strip())
     if rule == "field_empty":
+        if field_name not in ALLOWED_LEAD_CONDITION_FIELDS:
+            return True
         val = getattr(result, field_name, None)
         return not (val and str(val).strip())
     if rule == "field_contains":
+        if field_name not in ALLOWED_LEAD_CONDITION_FIELDS:
+            return False
         val = getattr(result, field_name, None)
         return bool(val and expected.lower() in str(val).lower())
     if rule == "field_equals":
+        if field_name not in ALLOWED_LEAD_CONDITION_FIELDS:
+            return False
         val = getattr(result, field_name, None)
         return bool(val is not None and str(val).strip().lower() == expected.lower())
     if rule == "tag_contains":
@@ -559,7 +890,10 @@ def evaluate_condition(
 
 
 def _compute_delay_delta(data: dict[str, Any]) -> timedelta:
-    amount = float(data.get("amount") or 0)
+    try:
+        amount = max(0.0, float(data.get("amount") or 0))
+    except (TypeError, ValueError):
+        amount = 0.0
     unit = str(data.get("unit") or "hours").lower()
     if unit == "minutes":
         base_s = amount * 60.0
@@ -568,10 +902,31 @@ def _compute_delay_delta(data: dict[str, Any]) -> timedelta:
     else:
         base_s = amount * 3600.0
 
-    j_min = float(data.get("jitterMinMinutes") or 0) * 60.0
-    j_max = float(data.get("jitterMaxMinutes") or 0) * 60.0
+    try:
+        j_min = max(0.0, float(data.get("jitterMinMinutes") or 0)) * 60.0
+    except (TypeError, ValueError):
+        j_min = 0.0
+    try:
+        j_max = max(0.0, float(data.get("jitterMaxMinutes") or 0)) * 60.0
+    except (TypeError, ValueError):
+        j_max = 0.0
     jitter_s = random.uniform(j_min, j_max) if j_max > 0 and j_max >= j_min else 0.0
     return timedelta(seconds=max(0.0, base_s + jitter_s))
+
+
+def _max_delay_delta(data: dict[str, Any]) -> timedelta:
+    """Maximum possible delay duration including jitter (for live-shortening ceiling)."""
+    try:
+        amount = max(0.0, float(data.get("amount") or 0))
+    except (TypeError, ValueError):
+        amount = 0.0
+    unit = str(data.get("unit") or "hours").lower()
+    mult = 60.0 if unit == "minutes" else (86400.0 if unit == "days" else 3600.0)
+    try:
+        j_max = max(0.0, float(data.get("jitterMaxMinutes") or 0)) * 60.0
+    except (TypeError, ValueError):
+        j_max = 0.0
+    return timedelta(seconds=max(0.0, amount * mult + j_max))
 
 
 def _latest_outbound_message(
@@ -602,11 +957,20 @@ def _complete_enrollment(
     summary: str,
     now_utc: datetime,
 ) -> None:
+    clean_summary = str(summary or "").strip() or "Completed sequence"
     enrollment.status = "completed"
     enrollment.current_node_id = node_id
     enrollment.next_execute_at = None
     enrollment.completed_at = now_utc
     enrollment.updated_at = now_utc
+    node_state = dict(enrollment.node_state_json or {})
+    node_state["last_node"] = {
+        "id": node_id,
+        "type": node_type,
+        "outcome": "completed",
+        "summary": clean_summary,
+    }
+    enrollment.node_state_json = node_state
     _log_step(
         db,
         automation_id=automation.id,
@@ -614,16 +978,21 @@ def _complete_enrollment(
         node_id=node_id,
         node_type=node_type,
         outcome="completed",
-        summary=summary,
+        summary=clean_summary,
         now_utc=now_utc,
     )
 
 
 def _pick_ab_variant(automation: Automation, data: dict[str, Any]) -> str:
-    pct_a = max(1, min(99, int(data.get("variantAPercent", 50))))
+    raw = data.get("variantAPercent")
+    try:
+        pct_a = int(raw) if raw is not None and raw != "" else 50
+    except (TypeError, ValueError):
+        pct_a = 50
+    pct_a = max(1, min(99, pct_a))
     counter = int(automation.ab_counter or 0)
     automation.ab_counter = counter + 1
-    bucket = (counter * 37) % 100  # well-distributed deterministic spread
+    bucket = (counter * 37) % 100  # gcd(37, 100) == 1 -> exact split per 100 leads
     return "a" if bucket < pct_a else "b"
 
 
@@ -632,11 +1001,24 @@ def _fire_webhook_node(
     enrollment: AutomationEnrollment,
     result: Result,
     data: dict[str, Any],
-) -> tuple[bool, str, int | None, str]:
-    url = str(data.get("url") or "").strip()
-    if not url or not url.lower().startswith(("https://", "http://")):
-        return False, "Invalid webhook URL", None, ""
-    method = str(data.get("method") or "POST").upper()
+) -> tuple[bool, str, int | None, str, list[str]]:
+    from app.marketing.webhook import (
+        ALLOWED_WEBHOOK_SAVE_FIELDS,
+        VALID_WEBHOOK_METHODS,
+        build_webhook_body,
+        clamp_webhook_timeout,
+        extract_json_path,
+        format_webhook_mapped_value,
+        parse_webhook_headers,
+        validate_webhook_url,
+    )
+
+    url, url_err = validate_webhook_url(data.get("url"), resolve_dns=True)
+    if url_err or not url:
+        return False, url_err or "Invalid webhook URL", None, "", []
+    method = str(data.get("method") or "POST").strip().upper()
+    if method not in VALID_WEBHOOK_METHODS:
+        return False, f"Unsupported webhook method '{method}'", None, "", []
     ctx = build_lead_context(result)
     ctx.update(
         {
@@ -647,62 +1029,69 @@ def _fire_webhook_node(
         }
     )
 
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    raw_headers = str(data.get("headersJson") or "").strip()
-    if raw_headers:
-        try:
-            parsed_h = json.loads(render_template(raw_headers, ctx, resolve_spintax=False))
-            if isinstance(parsed_h, dict):
-                headers.update({str(k): str(v) for k, v in parsed_h.items()})
-        except json.JSONDecodeError:
-            return False, "Webhook headersJson is not valid JSON", None, ""
+    parsed_headers, hdr_err = parse_webhook_headers(data.get("headersJson"), ctx)
+    if hdr_err:
+        return False, hdr_err, None, "", []
+    headers = dict(parsed_headers)
+    if not any(k.lower() == "content-type" for k in headers):
+        headers["Content-Type"] = "application/json"
 
-    raw_body = str(data.get("bodyJson") or "").strip()
-    if raw_body:
-        rendered_body = render_template(raw_body, ctx, resolve_spintax=False)
-        try:
-            body_obj: Any = json.loads(rendered_body)
-        except json.JSONDecodeError:
-            body_obj = {"text": rendered_body}
-    else:
-        body_obj = {
-            "event": "marketing.webhook_node",
-            "automation": automation.name,
-            "lead": ctx,
-            "variant": enrollment.variant,
-        }
+    default_payload = {
+        "event": "marketing.webhook_node",
+        "automation": automation.name,
+        "lead": ctx,
+        "variant": enrollment.variant,
+    }
+    body_obj, _ = build_webhook_body(data.get("bodyJson"), ctx, default_payload)
+    timeout_s = clamp_webhook_timeout(data.get("timeoutSeconds"))
+    overwrite = bool(data.get("overwrite", True))
 
     try:
-        with httpx.Client(timeout=12.0) as client:
+        with httpx.Client(timeout=timeout_s, follow_redirects=False) as client:
             resp = client.request(method, url, json=body_obj, headers=headers)
         resp_text = str(resp.text if isinstance(resp.text, str) else "")[:1000]
-        if resp.status_code >= 400:
-            return False, f"Webhook returned HTTP {resp.status_code}", resp.status_code, resp_text
+        status_code = resp.status_code if isinstance(resp.status_code, int) else 0
+        if 300 <= status_code < 400:
+            return (
+                False,
+                f"Webhook redirected (HTTP {status_code}, redirects disabled)",
+                status_code,
+                resp_text,
+                [],
+            )
+        if status_code >= 400:
+            snippet = " ".join(resp_text.split())[:120]
+            detail = f"Webhook returned HTTP {status_code}"
+            if snippet:
+                detail = f"{detail}: {snippet}"
+            return False, detail, status_code, resp_text, []
         # Optional JSON response mapping back onto the lead (lookup enrichment)
+        saved_fields: list[str] = []
         resp_map = data.get("saveResponseFields")
         if isinstance(resp_map, dict) and resp_map:
             try:
                 parsed = resp.json()
-            except ValueError:
+            except (ValueError, TypeError):
                 parsed = None
             if isinstance(parsed, dict):
-                allowed_fields = {
-                    "email",
-                    "phone",
-                    "mobile_phone",
-                    "website",
-                    "decision_maker",
-                    "linkedin",
-                    "tech_stack",
-                    "pain_points",
-                    "tags",
-                }
+                allowed_fields = set(ALLOWED_WEBHOOK_SAVE_FIELDS)
                 for lead_field, json_key in resp_map.items():
-                    if lead_field in allowed_fields and json_key in parsed and parsed[json_key]:
-                        setattr(result, lead_field, str(parsed[json_key])[:500])
-        return True, f"{method} {url} ({resp.status_code})", resp.status_code, resp_text
+                    if lead_field not in allowed_fields or not json_key:
+                        continue
+                    if not overwrite and str(getattr(result, lead_field, None) or "").strip():
+                        continue
+                    mapped = format_webhook_mapped_value(
+                        extract_json_path(parsed, str(json_key).strip())
+                    )
+                    if mapped is not None:
+                        setattr(result, lead_field, mapped)
+                        saved_fields.append(lead_field)
+        summary = f"{method} {url} ({status_code})"
+        if saved_fields:
+            summary = f"{summary} · saved {', '.join(saved_fields)}"
+        return True, summary, status_code, resp_text, saved_fields
     except Exception as exc:  # noqa: BLE001
-        return False, f"Webhook error: {exc}", None, ""
+        return False, f"Webhook error: {exc}", None, "", []
 
 
 def _execute_single_node_step(
@@ -729,11 +1118,12 @@ def _execute_single_node_step(
     data = node.get("data") or {}
     node_state = dict(enrollment.node_state_json or {})
 
-    if ntype == "start":
+    if ntype in ENTRY_NODE_TYPES:
         nxt = next_node_id(outgoing_by_source, node_id)
         if not nxt:
+            label = "Schedule Trigger" if ntype == "schedule_trigger" else "Start"
             _complete_enrollment(
-                db, automation, enrollment, node_id, ntype, "No steps after Start", now_utc
+                db, automation, enrollment, node_id, ntype, f"No steps after {label}", now_utc
             )
             return ("terminal", None, "", "completed")
         enrollment.status = "active"
@@ -741,13 +1131,26 @@ def _execute_single_node_step(
         return ("moved", nxt, "default", "active")
 
     if ntype == "stop":
-        label = str(data.get("label") or "Completed sequence")
+        label = str(data.get("label") or "").strip() or "Completed sequence"
         _complete_enrollment(db, automation, enrollment, node_id, ntype, label, now_utc)
         return ("terminal", None, "", "completed")
 
     if ntype == "ab_split":
-        variant = _pick_ab_variant(automation, data)
+        ab_key = f"ab_variant:{node_id}"
+        saved = str(node_state.get(ab_key) or "").lower()
+        if saved in {"a", "b"}:
+            variant = saved
+        else:
+            variant = _pick_ab_variant(automation, data)
+            node_state[ab_key] = variant
         enrollment.variant = variant
+        node_state["last_node"] = {
+            "id": node_id,
+            "type": ntype,
+            "outcome": f"split_{variant}",
+            "branch": variant,
+        }
+        enrollment.node_state_json = node_state
         _log_step(
             db,
             automation_id=automation.id,
@@ -767,14 +1170,14 @@ def _execute_single_node_step(
                 enrollment,
                 node_id,
                 ntype,
-                f"Ended on Variant {variant.upper()}",
+                f"Ended on Variant {variant.upper()} (branch not connected)",
                 now_utc,
             )
             return ("terminal", None, variant, "completed")
         return ("moved", nxt, variant, "active")
 
     if ntype == "webhook":
-        ok, summary, status_code, resp_text = _fire_webhook_node(
+        ok, summary, status_code, resp_text, saved_fields = _fire_webhook_node(
             automation, enrollment, result, data
         )
         node_state["last_node"] = {
@@ -784,6 +1187,7 @@ def _execute_single_node_step(
             "ok": ok,
             "statusCode": status_code,
             "responseText": resp_text,
+            "savedFields": saved_fields,
         }
         enrollment.node_state_json = node_state
         _log_step(
@@ -856,12 +1260,15 @@ def _execute_single_node_step(
 
     if ntype == "delay":
         wait_key = f"delay_until:{node_id}"
+        entered_key = f"delay_entered:{node_id}"
         wake_raw = node_state.get(wait_key)
-        if not wake_raw:
+        wake_at = parse_iso_utc(wake_raw) if wake_raw else None
+        if wake_at is None:
             wake_at = now_utc + _compute_delay_delta(data)
             if data.get("waitForSendWindow"):
                 wake_at = next_window_start(automation, wake_at)
             node_state[wait_key] = wake_at.isoformat()
+            node_state[entered_key] = now_utc.isoformat()
             enrollment.node_state_json = node_state
             enrollment.status = "waiting"
             enrollment.next_execute_at = wake_at
@@ -879,13 +1286,19 @@ def _execute_single_node_step(
             )
             return ("waiting_node", wake_at, "", "waiting")
 
-        wake_at = datetime.fromisoformat(wake_raw)
+        # Honor live delay shortening if the user lowered amount/jitter while leads waited
+        entered_at = parse_iso_utc(node_state.get(entered_key))
+        if entered_at is not None and not data.get("waitForSendWindow"):
+            ceiling = entered_at + _max_delay_delta(data)
+            if ceiling < wake_at:
+                wake_at = ceiling
         if now_utc < wake_at:
             enrollment.status = "waiting"
             enrollment.next_execute_at = wake_at
             return ("waiting_node", wake_at, "", "waiting")
 
         node_state.pop(wait_key, None)
+        node_state.pop(entered_key, None)
         enrollment.node_state_json = node_state
         nxt = next_node_id(outgoing_by_source, node_id)
         if not nxt:
@@ -899,17 +1312,23 @@ def _execute_single_node_step(
     if ntype == "condition":
         matched = evaluate_condition(data, enrollment, result, score_weights, db=db)
         rule_type = str(data.get("ruleType") or "")
-        wait_hours = float(data.get("waitForReplyHours") or 0)
+        try:
+            wait_hours = max(0.0, float(data.get("waitForReplyHours") or 0))
+        except (TypeError, ValueError):
+            wait_hours = 0.0
         deadline_key = f"cond_deadline:{node_id}"
+        entered_key = f"cond_entered:{node_id}"
         waiting_for_reply = (
             rule_type in REPLY_WAIT_RULES and wait_hours > 0 and enrollment.replied_at is None
         )
 
         if waiting_for_reply:
             deadline_raw = node_state.get(deadline_key)
-            if not deadline_raw:
+            deadline = parse_iso_utc(deadline_raw) if deadline_raw else None
+            if deadline is None:
                 deadline = now_utc + timedelta(hours=wait_hours)
                 node_state[deadline_key] = deadline.isoformat()
+                node_state[entered_key] = now_utc.isoformat()
                 enrollment.node_state_json = node_state
                 enrollment.status = "waiting"
                 enrollment.next_execute_at = deadline
@@ -925,13 +1344,18 @@ def _execute_single_node_step(
                     now_utc=now_utc,
                 )
                 return ("waiting_node", deadline, "", "waiting")
-            deadline = datetime.fromisoformat(deadline_raw)
+            entered_at = parse_iso_utc(node_state.get(entered_key))
+            if entered_at is not None:
+                ceiling = entered_at + timedelta(hours=wait_hours)
+                if ceiling < deadline:
+                    deadline = ceiling
             if now_utc < deadline:
                 enrollment.status = "waiting"
                 enrollment.next_execute_at = deadline
                 return ("waiting_node", deadline, "", "waiting")
 
         node_state.pop(deadline_key, None)
+        node_state.pop(entered_key, None)
         enrollment.node_state_json = node_state
         branch = "true" if matched else "false"
         nxt = next_node_id(outgoing_by_source, node_id, branch)
@@ -960,35 +1384,308 @@ def _execute_single_node_step(
         enrollment.status = "active"
         return ("moved", nxt, branch, "active")
 
+    if ntype == "lead_score_op":
+        res = apply_lead_score_op(
+            result,
+            data,
+            node_id=node_id,
+            score_weights=score_weights,
+        )
+        node_state["last_node"] = {
+            "id": node_id,
+            "type": ntype,
+            "outcome": res["outcome"],
+            "newScore": res["newScore"],
+            "newDelta": res["newDelta"],
+        }
+        enrollment.node_state_json = node_state
+        _log_step(
+            db,
+            automation_id=automation.id,
+            enrollment_id=enrollment.id,
+            node_id=node_id,
+            node_type=ntype,
+            outcome=res["outcome"],
+            summary=res["summary"],
+            details=res,
+            now_utc=now_utc,
+        )
+        nxt = next_node_id(outgoing_by_source, node_id)
+        if not nxt:
+            _complete_enrollment(
+                db,
+                automation,
+                enrollment,
+                node_id,
+                ntype,
+                "Completed after lead score operation",
+                now_utc,
+            )
+            return ("terminal", None, "", "completed")
+        enrollment.status = "active"
+        enrollment.updated_at = now_utc
+        return ("moved", nxt, "default", "active")
+
+    if ntype == "send_whatsapp":
+        fallback_mobile = data.get("fallbackMobile") is not False
+        fallback_phone = data.get("fallbackPhone") is not False
+        to_phone, phone_src = extract_whatsapp_phone(
+            result, fallback_mobile=fallback_mobile, fallback_phone=fallback_phone
+        )
+        if not to_phone:
+            summary = "Skipped WhatsApp: no valid phone / WhatsApp number on lead"
+            node_state["last_node"] = {
+                "id": node_id,
+                "type": ntype,
+                "outcome": "skipped",
+                "summary": summary,
+            }
+            enrollment.node_state_json = node_state
+            _log_step(
+                db,
+                automation_id=automation.id,
+                enrollment_id=enrollment.id,
+                node_id=node_id,
+                node_type=ntype,
+                outcome="skipped",
+                summary=summary,
+                now_utc=now_utc,
+            )
+        else:
+            ctx = build_lead_context(result)
+            msg_mode = str(data.get("messageMode") or "text").strip().lower()
+            raw_body = str(data.get("bodyText") or "")
+            rendered_body = render_template(raw_body, ctx)
+            # Split template params BEFORE rendering tokens so commas inside a lead's
+            # company name (e.g. "Acme, LLC") do not split one parameter into two.
+            raw_params = data.get("templateParams")
+            if isinstance(raw_params, list):
+                param_templates = [str(p).strip() for p in raw_params if str(p).strip()]
+            else:
+                param_templates = [p.strip() for p in str(raw_params or "").split(",") if p.strip()]
+            rendered_params = [render_template(p, ctx) for p in param_templates]
+            wa_res = send_whatsapp_for_node(
+                db,
+                to_e164=to_phone,
+                provider=str(data.get("provider") or "auto"),
+                message_mode=msg_mode,
+                body_text=rendered_body,
+                template_name=str(data.get("templateName") or "") or None,
+                template_lang=str(data.get("templateLang") or "en_US"),
+                template_params=rendered_params,
+                content_sid=str(data.get("contentSid") or "") or None,
+            )
+            outcome = (
+                "sent"
+                if wa_res.get("ok")
+                else ("skipped" if wa_res.get("skipped") else "failed")
+            )
+            summary = (
+                f"Sent WhatsApp to {to_phone} via {wa_res.get('provider')} ({phone_src})"
+                if wa_res.get("ok")
+                else f"WhatsApp {outcome}: {wa_res.get('error')}"
+            )
+            if not wa_res.get("skipped"):
+                tpl_label = data.get("templateName") or data.get("contentSid") or ""
+                tpl_body = (
+                    f"[Template: {tpl_label}] {', '.join(rendered_params)}".strip()
+                    if rendered_params
+                    else f"[Template: {tpl_label}]"
+                )
+                db.add(
+                    AutomationMessage(
+                        automation_id=automation.id,
+                        enrollment_id=enrollment.id,
+                        node_id=node_id,
+                        email_account_id=None,
+                        direction="outbound",
+                        channel="whatsapp",
+                        provider=wa_res.get("provider"),
+                        recipient_email=enrollment.recipient_email,
+                        recipient_phone=to_phone,
+                        sender_email=wa_res.get("provider") or "whatsapp",
+                        subject=f"WhatsApp ({msg_mode})",
+                        body_text=rendered_body if msg_mode == "text" else tpl_body,
+                        provider_message_id=wa_res.get("provider_message_id"),
+                        status="sent" if wa_res.get("ok") else "failed",
+                        error=wa_res.get("error"),
+                        sent_at=now_utc,
+                    )
+                )
+            if not wa_res.get("ok") and not wa_res.get("skipped"):
+                enrollment.last_error = str(wa_res.get("error") or "")[:500]
+            node_state["last_node"] = {
+                "id": node_id,
+                "type": ntype,
+                "outcome": outcome,
+                "ok": bool(wa_res.get("ok")),
+                "provider": wa_res.get("provider"),
+                "recipientPhone": to_phone,
+                "summary": summary,
+            }
+            enrollment.node_state_json = node_state
+            _log_step(
+                db,
+                automation_id=automation.id,
+                enrollment_id=enrollment.id,
+                node_id=node_id,
+                node_type=ntype,
+                outcome=outcome,
+                summary=summary,
+                details={
+                    "provider": wa_res.get("provider"),
+                    "phone": to_phone,
+                    "source": phone_src,
+                },
+                now_utc=now_utc,
+            )
+
+        nxt = next_node_id(outgoing_by_source, node_id)
+        if not nxt:
+            _complete_enrollment(
+                db, automation, enrollment, node_id, ntype, "Completed after WhatsApp", now_utc
+            )
+            return ("terminal", None, "", "completed")
+        enrollment.status = "active"
+        enrollment.updated_at = now_utc
+        return ("moved", nxt, "default", "active")
+
+    if ntype == "social_dm":
+        ctx = build_lead_context(result)
+        rendered_msg = render_template(str(data.get("messageText") or ""), ctx)
+        rendered_title = render_template(
+            str(data.get("taskTitle") or f"Social DM — {result.name or 'Lead'}"),
+            ctx,
+        )
+        dm_res = execute_social_dm_node(
+            db,
+            automation=automation,
+            enrollment_id=enrollment.id,
+            node_id=node_id,
+            result=result,
+            data=data,
+            rendered_message=rendered_msg,
+            rendered_title=rendered_title,
+        )
+        if dm_res["outcome"] == "failed":
+            enrollment.last_error = str(dm_res.get("summary") or "")[:500]
+        node_state["last_node"] = {
+            "id": node_id,
+            "type": ntype,
+            "outcome": dm_res["outcome"],
+            "ok": dm_res["outcome"] in {"sent", "task_created"},
+            "summary": dm_res["summary"],
+        }
+        enrollment.node_state_json = node_state
+        _log_step(
+            db,
+            automation_id=automation.id,
+            enrollment_id=enrollment.id,
+            node_id=node_id,
+            node_type=ntype,
+            outcome=dm_res["outcome"],
+            summary=dm_res["summary"],
+            details=dm_res.get("details") or {},
+            now_utc=now_utc,
+        )
+        nxt = next_node_id(outgoing_by_source, node_id)
+        if not nxt:
+            _complete_enrollment(
+                db, automation, enrollment, node_id, ntype, "Completed after Social DM", now_utc
+            )
+            return ("terminal", None, "", "completed")
+        enrollment.status = "active"
+        enrollment.updated_at = now_utc
+        return ("moved", nxt, "default", "active")
+
+    if ntype == "sheets_append":
+        sh_res = execute_sheets_append_node(
+            db,
+            result=result,
+            data=data,
+            score_weights=score_weights,
+        )
+        if sh_res["outcome"] == "failed":
+            enrollment.last_error = str(sh_res.get("summary") or "")[:500]
+        node_state["last_node"] = {
+            "id": node_id,
+            "type": ntype,
+            "outcome": sh_res["outcome"],
+            "ok": sh_res["outcome"] != "failed",
+            "summary": sh_res["summary"],
+        }
+        enrollment.node_state_json = node_state
+        _log_step(
+            db,
+            automation_id=automation.id,
+            enrollment_id=enrollment.id,
+            node_id=node_id,
+            node_type=ntype,
+            outcome=sh_res["outcome"],
+            summary=sh_res["summary"],
+            details=sh_res.get("details") or {},
+            now_utc=now_utc,
+        )
+        nxt = next_node_id(outgoing_by_source, node_id)
+        if not nxt:
+            _complete_enrollment(
+                db,
+                automation,
+                enrollment,
+                node_id,
+                ntype,
+                "Completed after Sheets/Airtable append",
+                now_utc,
+            )
+            return ("terminal", None, "", "completed")
+        enrollment.status = "active"
+        enrollment.updated_at = now_utc
+        return ("moved", nxt, "default", "active")
+
     if ntype == "update_lead":
         changes: list[str] = []
-        set_status = data.get("setStatus")
-        if set_status and set_status in LEAD_STATUSES:
-            result.status = set_status
-            changes.append(f"status={set_status}")
+        raw_status = str(data.get("setStatus") or "").strip().lower()
+        if raw_status and raw_status in LEAD_STATUSES:
+            if result.status != raw_status:
+                result.status = raw_status
+                changes.append(f"status={raw_status}")
 
-        add_tags = [str(t).strip() for t in (data.get("addTags") or []) if str(t).strip()]
-        remove_tags = {
-            str(t).strip().lower() for t in (data.get("removeTags") or []) if str(t).strip()
-        }
+        add_tags = normalize_tag_list(data.get("addTags"))
+        remove_tags = normalize_tag_list(data.get("removeTags"))
+        dropped_tags: list[str] = []
         if add_tags or remove_tags:
-            curr_tags = [t.strip() for t in (result.tags or "").split(",") if t.strip()]
-            updated_tags = [t for t in curr_tags if t.lower() not in remove_tags]
-            lower_existing = {t.lower() for t in updated_tags}
-            for tag in add_tags:
-                if tag.lower() not in lower_existing:
-                    updated_tags.append(tag)
-                    lower_existing.add(tag.lower())
-            result.tags = ", ".join(updated_tags) or None
-            if add_tags:
-                changes.append(f"+tags({', '.join(add_tags)})")
-            if remove_tags:
-                changes.append(f"-tags({', '.join(sorted(remove_tags))})")
+            new_csv, added, removed, dropped_tags = apply_lead_tag_updates(
+                result.tags, add_tags, remove_tags
+            )
+            result.tags = new_csv
+            if added:
+                changes.append(f"+tags({', '.join(added)})")
+            if removed:
+                changes.append(f"-tags({', '.join(removed)})")
+            if dropped_tags:
+                changes.append(f"tag_cap_dropped({len(dropped_tags)})")
 
-        if data.get("setSuppressed") is not None:
-            result.suppressed = bool(data["setSuppressed"])
-            changes.append(f"suppressed={result.suppressed}")
+        raw_suppressed = data.get("setSuppressed")
+        if isinstance(raw_suppressed, bool):
+            if bool(result.suppressed) != raw_suppressed:
+                result.suppressed = raw_suppressed
+                changes.append(f"suppressed={raw_suppressed}")
 
+        summary = (
+            f"Updated lead: {', '.join(changes)}"
+            if changes
+            else "Updated lead: no changes needed"
+        )
+        node_state["last_node"] = {
+            "id": node_id,
+            "type": ntype,
+            "outcome": "updated_lead",
+            "changes": changes,
+        }
+        enrollment.node_state_json = node_state
+        details: dict[str, Any] = {"changes": changes}
+        if dropped_tags:
+            details["droppedForCap"] = dropped_tags
         _log_step(
             db,
             automation_id=automation.id,
@@ -996,8 +1693,8 @@ def _execute_single_node_step(
             node_id=node_id,
             node_type=ntype,
             outcome="updated_lead",
-            summary=f"Updated lead: {', '.join(changes) or 'no-op'}",
-            details={"changes": changes},
+            summary=summary,
+            details=details,
             now_utc=now_utc,
         )
         nxt = next_node_id(outgoing_by_source, node_id)
@@ -1101,12 +1798,20 @@ def _execute_single_node_step(
         ctx = build_lead_context(result, account)
         if unsub_url:
             ctx["unsubscribe_url"] = unsub_url
-        subject = render_template(str(data.get("subject") or ""), ctx)
+        subject = " ".join(
+            render_template(str(data.get("subject") or ""), ctx).replace("\r", " ").splitlines()
+        ).strip()
         body_text = render_template(str(data.get("bodyText") or ""), ctx)
         body_html_raw = str(data.get("bodyHtml") or "").strip()
         body_html = (
             render_template(body_html_raw, ctx, escape_html=True) if body_html_raw else None
         )
+        if body_html and not body_text.strip():
+            # Avoid sending an empty text/plain MIME part for HTML-only templates.
+            stripped = re.sub(r"<br\s*/?>", "\n", body_html, flags=re.IGNORECASE)
+            stripped = re.sub(r"</p\s*>", "\n\n", stripped, flags=re.IGNORECASE)
+            stripped = re.sub(r"<[^>]+>", "", stripped)
+            body_text = html.unescape(stripped).strip()
 
         if account.signature_text:
             body_text = f"{body_text}\n\n{account.signature_text}".strip()
@@ -1114,11 +1819,12 @@ def _execute_single_node_step(
             body_html = f"{body_html}<br/><br/>{account.signature_html}"
 
         if automation.include_unsubscribe_footer and unsub_url:
+            safe_unsub_href = html.escape(unsub_url, quote=True)
             body_text = f"{body_text}\n\n---\nTo unsubscribe: {unsub_url}".strip()
             if body_html:
                 body_html = (
                     f"{body_html}<br/><br/><small>Don't want these emails? "
-                    f'<a href="{unsub_url}">Unsubscribe</a></small>'
+                    f'<a href="{safe_unsub_href}">Unsubscribe</a></small>'
                 )
 
         prior_msg = (
@@ -1129,6 +1835,12 @@ def _execute_single_node_step(
         if prior_msg and not subject.lower().startswith("re:") and prior_msg.subject:
             subject = f"Re: {prior_msg.subject}"
 
+        # Gmail API rejects threadIds that belong to a different mailbox (HTTP 404).
+        same_account_thread_id = (
+            prior_msg.provider_thread_id
+            if prior_msg and prior_msg.email_account_id == account.id
+            else None
+        )
         unsubscribe_mailto = account.email_address if include_unsub else None
         outbound = OutboundEmail(
             to=recipient,
@@ -1139,7 +1851,7 @@ def _execute_single_node_step(
             body_html=body_html,
             in_reply_to=prior_msg.rfc_message_id if prior_msg else None,
             references=prior_msg.rfc_message_id if prior_msg else None,
-            thread_id=prior_msg.provider_thread_id if prior_msg else None,
+            thread_id=same_account_thread_id,
             unsubscribe_mailto=unsubscribe_mailto,
             unsubscribe_url=unsub_url,
         )
@@ -1360,7 +2072,10 @@ def advance_enrollment(
         nxt_node = nodes_by_id.get(nxt)
         if label == "sent":
             if nxt_node and nxt_node.get("type") == "stop":
-                stop_label = str((nxt_node.get("data") or {}).get("label") or "Completed sequence")
+                stop_label = (
+                    str((nxt_node.get("data") or {}).get("label") or "").strip()
+                    or "Completed sequence"
+                )
                 _complete_enrollment(db, automation, enrollment, nxt, "stop", stop_label, now_utc)
                 db.commit()
                 return "completed"
@@ -1476,12 +2191,21 @@ def run_automation_batch(
     enrolled = 0
     if automation.auto_enroll_new_leads:
         enrolled = sync_enrollments(db, automation, now_utc=now)
+    enrolled += sync_schedule_triggers(db, automation, now_utc=now)
 
     nodes_by_id, outgoing = index_graph(automation.graph_json or {})
     suppression_entries = _load_suppression_entries(db) if automation.respect_suppression else []
     score_weights = get_score_weights(db)
     ordered_node_ids = topological_node_order(nodes_by_id, outgoing)
-    downstream_first = list(reversed(ordered_node_ids))
+    start_ids = [
+        nid for nid in ordered_node_ids if nodes_by_id[nid].get("type") in ENTRY_NODE_TYPES
+    ]
+    start_id_set = set(start_ids)
+    start_target_by_id: dict[str, str | None] = {
+        sid: next_node_id(outgoing, sid) for sid in start_ids
+    }
+    worker_node_ids = [nid for nid in ordered_node_ids if nid not in start_id_set]
+    downstream_first = list(reversed(worker_node_ids))
     runtime = clone_runtime(automation)
 
     # Ensure every running enrollment (including legacy rows) has an indexed queue row
@@ -1559,6 +2283,23 @@ def run_automation_batch(
                 )
             ).all()
         )
+
+    def _fetch_pullable_rows(
+        node_id: str,
+    ) -> list[tuple[AutomationNodeQueue, AutomationEnrollment]]:
+        """Return queued items ready for `node_id` in strict FIFO order.
+
+        Prioritizes items already waiting at `node_id` (own inbox / upstream outbox),
+        followed by unpulled leads waiting in any connected, unpaused `start` pool.
+        """
+        rows = _fetch_node_rows(node_id, ("inbox", "outbox"))
+        for sid in start_ids:
+            if start_target_by_id.get(sid) != node_id:
+                continue
+            if get_node_runtime(runtime, sid).get("paused"):
+                continue
+            rows.extend(_fetch_node_rows(sid, ("inbox",)))
+        return rows
 
     def _run_batch_item(
         enr: AutomationEnrollment,
@@ -1662,6 +2403,40 @@ def run_automation_batch(
         made_progress = False
         _cleanup_orphan_queue_rows()
 
+        # Keep Start node runtime clean (pure pool: never processing or cooling down).
+        # If Start has no outgoing edge and isn't paused, complete its pooled leads.
+        for sid in start_ids:
+            s_rt = get_node_runtime(runtime, sid)
+            s_rt["activeBatchId"] = None
+            s_rt["activeBatchSeq"] = None
+            s_rt["activeBatchSize"] = 0
+            s_rt["cooldownUntil"] = None
+            if s_rt.get("paused"):
+                s_rt["status"] = "paused"
+                continue
+            s_rt["status"] = "idle"
+            if start_target_by_id.get(sid) is None:
+                pooled = _fetch_node_rows(sid, ("inbox",))
+                for _q, enr in pooled:
+                    if total_processed >= limit:
+                        break
+                    total_processed += 1
+                    made_progress = True
+                    _complete_enrollment(
+                        db,
+                        automation,
+                        enr,
+                        sid,
+                        "start",
+                        "No steps after Start",
+                        now,
+                    )
+                    delete_queue_row(db, enr)
+                    _record("completed")
+                if pooled:
+                    automation.node_runtime_json = clone_runtime_dict(runtime)
+                    db.commit()
+
         # Pass A (downstream-first): flush expired timers & resume active batches so
         # downstream drains BEFORE upstream queues more work.
         for node_id in downstream_first:
@@ -1675,12 +2450,32 @@ def run_automation_batch(
                 continue
 
             # 1) Flush expired item-level timers (`delay` / `condition` reply wait)
-            due_waiting = [
-                (q, e)
-                for q, e in _fetch_node_rows(node_id, ("waiting_node",))
-                if (q.next_execute_at or e.next_execute_at) is not None
-                and (q.next_execute_at or e.next_execute_at) <= now
-            ]
+            due_waiting: list[tuple[AutomationNodeQueue, AutomationEnrollment]] = []
+            for q_row, enr in _fetch_node_rows(node_id, ("waiting_node",)):
+                due_at = q_row.next_execute_at or enr.next_execute_at
+                is_due = due_at is not None and due_at <= now
+                if not is_due and node.get("type") == "delay":
+                    n_data = node.get("data") or {}
+                    if not n_data.get("waitForSendWindow"):
+                        ns = enr.node_state_json or {}
+                        entered_at = parse_iso_utc(ns.get(f"delay_entered:{node_id}"))
+                        if entered_at is not None and entered_at + _max_delay_delta(n_data) <= now:
+                            is_due = True
+                elif not is_due and node.get("type") == "condition":
+                    if enr.replied_at is not None:
+                        is_due = True
+                    else:
+                        n_data = node.get("data") or {}
+                        try:
+                            wh = max(0.0, float(n_data.get("waitForReplyHours") or 0))
+                        except (TypeError, ValueError):
+                            wh = 0.0
+                        ns = enr.node_state_json or {}
+                        entered_at = parse_iso_utc(ns.get(f"cond_entered:{node_id}"))
+                        if entered_at is not None and entered_at + timedelta(hours=wh) <= now:
+                            is_due = True
+                if is_due:
+                    due_waiting.append((q_row, enr))
             if due_waiting:
                 flush_batch_id = new_batch_id()
                 flush_seq = allocate_batch_seq(runtime)
@@ -1792,10 +2587,10 @@ def run_automation_batch(
                 automation.node_runtime_json = clone_runtime_dict(runtime)
                 db.commit()
 
-        # Pass B (fair scheduling across ready nodes): compute outbox counts once per cycle
+        # Pass B (fair scheduling across ready worker nodes): compute outbox counts once per cycle
         outbox_map = fetch_outbox_batches_by_target(db, automation.id)
         ready_nodes_with_work: list[str] = []
-        for node_id in ordered_node_ids:
+        for node_id in worker_node_ids:
             node = nodes_by_id[node_id]
             cfg = _node_cfg(node_id)
             rt = get_node_runtime(runtime, node_id)
@@ -1820,7 +2615,7 @@ def run_automation_batch(
                     rt["status"] = "blocked"
                 continue
             rt["status"] = "idle"
-            if _fetch_node_rows(node_id, ("inbox", "outbox")):
+            if _fetch_pullable_rows(node_id):
                 ready_nodes_with_work.append(node_id)
 
         if not ready_nodes_with_work:
@@ -1861,7 +2656,7 @@ def run_automation_batch(
             if not accepting:
                 continue
 
-            ready_pairs = _fetch_node_rows(node_id, ("inbox", "outbox"))
+            ready_pairs = _fetch_pullable_rows(node_id)
             if not ready_pairs:
                 continue
 
@@ -1892,7 +2687,11 @@ def run_automation_batch(
             )
             made_progress = True
 
-            for idx, (_q, enr) in enumerate(admitted_pairs):
+            for idx, (q_item, enr) in enumerate(admitted_pairs):
+                if q_item.target_node_id in start_id_set:
+                    enr.status = "active"
+                    enr.current_node_id = node_id
+                    enr.updated_at = now
                 upsert_queue_row(
                     db,
                     automation_id=automation.id,
@@ -1958,7 +2757,13 @@ def run_automation_batch(
     nodes_with_inbox: set[str] = set()
     for q_row in remaining_q_rows:
         if q_row.state in {"inbox", "outbox"}:
-            nodes_with_inbox.add(q_row.target_node_id)
+            if q_row.target_node_id in start_id_set:
+                s_rt = get_node_runtime(runtime, q_row.target_node_id)
+                tgt = start_target_by_id.get(q_row.target_node_id)
+                if tgt and not s_rt.get("paused"):
+                    nodes_with_inbox.add(tgt)
+            else:
+                nodes_with_inbox.add(q_row.target_node_id)
         if q_row.next_execute_at is not None and q_row.next_execute_at > now:
             if next_wake_at is None or q_row.next_execute_at < next_wake_at:
                 next_wake_at = q_row.next_execute_at
