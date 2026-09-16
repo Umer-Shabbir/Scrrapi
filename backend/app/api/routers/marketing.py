@@ -282,6 +282,8 @@ class EnrichmentKeysUpdateRequest(BaseModel):
     neverbounceApiKey: str | None = None
     companiesHouseApiKey: str | None = None
     opencorporatesApiKey: str | None = None
+    nzbnApiKey: str | None = None
+    abrGuid: str | None = None
 
 
 class TestNodeEmailRequest(BaseModel):
@@ -895,6 +897,22 @@ def create_smtp_account(
                 detail="smtpHost is required",
             )
 
+    valid_sec = {"ssl", "starttls", "none"}
+    if smtp_security == "tls":
+        smtp_security = "starttls"
+    if imap_security == "tls":
+        imap_security = "starttls"
+    if smtp_security not in valid_sec:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="smtpSecurity must be 'ssl', 'starttls', or 'none'",
+        )
+    if imap_security not in valid_sec:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="imapSecurity must be 'ssl', 'starttls', or 'none'",
+        )
+
     creds: dict[str, Any] = {
         "smtp_host": smtp_host,
         "smtp_port": smtp_port,
@@ -1007,9 +1025,23 @@ def update_email_account(
             "imap_username": payload.imap_username,
             "imap_password": payload.imap_password,
         }
+        valid_sec = {"ssl", "starttls", "none"}
         for key, value in mapping.items():
             if value is not None:
-                creds[key] = value
+                if key in {"smtp_security", "imap_security"}:
+                    norm = str(value).strip().lower()
+                    if norm == "tls":
+                        norm = "starttls"
+                    if norm not in valid_sec:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=f"{key} must be 'ssl', 'starttls', or 'none'",
+                        )
+                    creds[key] = norm
+                elif key in {"smtp_host", "smtp_username", "imap_host", "imap_username"}:
+                    creds[key] = str(value).strip()
+                else:
+                    creds[key] = value
                 changed = True
         if changed:
             account.credentials_encrypted = encrypt_json(creds)
@@ -1311,16 +1343,39 @@ def list_automations(
         for a in autos
     ]
 
+    active_auto_ids = {a.id for a in autos if a.status == "active"}
+    auto_ids = [a.id for a in autos]
+    unique_enrolled = 0
+    if auto_ids:
+        unique_enrolled = (
+            db.scalar(
+                select(func.count(func.distinct(AutomationEnrollment.result_id))).where(
+                    AutomationEnrollment.automation_id.in_(auto_ids)
+                )
+            )
+            or 0
+        )
+    total_running = sum(
+        s["pending"] + s["active"] + s["waiting"]
+        for aid, s in stats_map.items()
+        if aid in active_auto_ids
+    )
+    total_inactive_queued = sum(
+        s["pending"] + s["active"] + s["waiting"]
+        for aid, s in stats_map.items()
+        if aid not in active_auto_ids
+    )
     summary = {
-        "activeAutomations": sum(1 for a in autos if a.status == "active"),
+        "activeAutomations": len(active_auto_ids),
         "pausedAutomations": sum(1 for a in autos if a.status == "paused"),
         "totalAutomations": len(autos),
         "totalEnrolled": sum(s["total"] for s in stats_map.values()),
-        "totalRunning": sum(
-            s["pending"] + s["active"] + s["waiting"] for s in stats_map.values()
-        ),
+        "uniqueEnrolled": unique_enrolled,
+        "totalRunning": total_running,
+        "totalInactiveQueued": total_inactive_queued,
         "totalCompleted": sum(s["completed"] for s in stats_map.values()),
         "totalFailed": sum(s["failed"] for s in stats_map.values()),
+        "totalStopped": sum(s["stopped"] for s in stats_map.values()),
         "totalStepsExecuted": sum(s["stepsExecuted"] for s in stats_map.values()),
         "totalEnriched": sum(s["stepsEnriched"] for s in stats_map.values()),
         "totalSent": sum(s["emailsSent"] for s in stats_map.values()),
@@ -1906,8 +1961,11 @@ def get_enrollment_timeline(
                 "id": str(m.id),
                 "nodeId": m.node_id,
                 "direction": m.direction,
+                "channel": m.channel,
+                "provider": m.provider,
                 "senderEmail": m.sender_email,
                 "recipientEmail": m.recipient_email,
+                "recipientPhone": m.recipient_phone,
                 "subject": m.subject,
                 "bodyText": m.body_text,
                 "bodyHtml": m.body_html,
@@ -2146,8 +2204,11 @@ def list_automation_messages(
                 "enrollmentId": str(m.enrollment_id),
                 "nodeId": m.node_id,
                 "direction": m.direction,
+                "channel": m.channel,
+                "provider": m.provider,
                 "senderEmail": m.sender_email,
                 "recipientEmail": m.recipient_email,
+                "recipientPhone": m.recipient_phone,
                 "subject": m.subject,
                 "status": m.status,
                 "error": m.error,
@@ -2305,11 +2366,12 @@ def simulate_automation(
 @router.get("/inbox")
 def list_marketing_inbox(
     unread_only: bool = Query(default=False, alias="unreadOnly"),
+    channel: str | None = Query(default=None),
     q: str | None = Query(default=None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_app_db),
 ) -> dict:
-    rows = db.execute(
+    stmt = (
         select(AutomationMessage, AutomationEnrollment, Automation, Result)
         .join(AutomationEnrollment, AutomationEnrollment.id == AutomationMessage.enrollment_id)
         .join(Automation, Automation.id == AutomationMessage.automation_id)
@@ -2318,9 +2380,10 @@ def list_marketing_inbox(
             Automation.owner_id == user.id,
             AutomationMessage.direction == "inbound",
         )
-        .order_by(AutomationMessage.sent_at.desc())
-        .limit(200)
-    ).all()
+    )
+    if channel and channel in {"email", "whatsapp"}:
+        stmt = stmt.where(AutomationMessage.channel == channel)
+    rows = db.execute(stmt.order_by(AutomationMessage.sent_at.desc()).limit(200)).all()
 
     items: list[dict[str, Any]] = []
     unread_count = 0
@@ -2352,6 +2415,9 @@ def list_marketing_inbox(
                 "leadName": res.name,
                 "leadCity": res.city,
                 "senderEmail": msg.sender_email,
+                "recipientPhone": msg.recipient_phone,
+                "channel": msg.channel,
+                "provider": msg.provider,
                 "accountId": str(msg.email_account_id) if msg.email_account_id else None,
                 "subject": msg.subject,
                 "bodyText": msg.body_text,
@@ -2507,11 +2573,32 @@ def get_marketing_analytics(
     now = utc_now()
     today = now.date()
 
+    active_auto_ids = {a.id for a in autos if a.status == "active"}
+    unique_enrolled = 0
+    if auto_ids:
+        unique_enrolled = (
+            db.scalar(
+                select(func.count(func.distinct(AutomationEnrollment.result_id))).where(
+                    AutomationEnrollment.automation_id.in_(auto_ids)
+                )
+            )
+            or 0
+        )
+
     total_sent = sum(s["emailsSent"] for s in stats_map.values())
     total_replied = sum(s["replied"] for s in stats_map.values())
     total_bounced = sum(s["bounced"] for s in stats_map.values())
     total_enrolled = sum(s["total"] for s in stats_map.values())
-    total_running = sum(s["pending"] + s["active"] + s["waiting"] for s in stats_map.values())
+    total_running = sum(
+        s["pending"] + s["active"] + s["waiting"]
+        for aid, s in stats_map.items()
+        if aid in active_auto_ids
+    )
+    total_inactive_queued = sum(
+        s["pending"] + s["active"] + s["waiting"]
+        for aid, s in stats_map.items()
+        if aid not in active_auto_ids
+    )
     total_completed = sum(s["completed"] for s in stats_map.values())
     total_failed_enr = sum(s["failed"] for s in stats_map.values())
     total_stopped = sum(s["stopped"] for s in stats_map.values())
@@ -2534,7 +2621,10 @@ def get_marketing_analytics(
         for cat in cls["categories"]:
             cat_flows[cat] = cat_flows.get(cat, 0) + 1
         enrolled = st.get("total", 0)
-        running = st.get("pending", 0) + st.get("active", 0) + st.get("waiting", 0)
+        raw_queued = st.get("pending", 0) + st.get("active", 0) + st.get("waiting", 0)
+        is_active = auto.status == "active"
+        running = raw_queued if is_active else 0
+        queued_inactive = 0 if is_active else raw_queued
         completed = st.get("completed", 0)
         failed = st.get("failed", 0)
         sent = st.get("emailsSent", 0)
@@ -2550,6 +2640,7 @@ def get_marketing_analytics(
                 "hasEmailNodes": cls["hasEmailNodes"],
                 "enrolled": enrolled,
                 "running": running,
+                "queuedInactive": queued_inactive,
                 "completed": completed,
                 "failed": failed,
                 "stopped": st.get("stopped", 0),
@@ -2674,11 +2765,17 @@ def get_marketing_analytics(
     node_performance = []
     for entry in sorted(node_perf_map.values(), key=lambda x: (-x["runs"], x["nodeType"])):
         succeeded = max(0, entry["runs"] - entry["failed"])
+        active_runs = max(0, entry["runs"] - entry["skipped"])
+        active_succeeded = max(0, active_runs - entry["failed"])
         node_performance.append(
             {
                 **entry,
                 "succeeded": succeeded,
+                "skippedPct": _pct(entry["skipped"], entry["runs"]),
                 "successRatePct": _pct(succeeded, entry["runs"]),
+                "activeSuccessRatePct": (
+                    _pct(active_succeeded, active_runs) if active_runs > 0 else None
+                ),
             }
         )
 
@@ -2835,7 +2932,9 @@ def get_marketing_analytics(
             "pausedAutomations": sum(1 for a in autos if a.status == "paused"),
             "draftAutomations": sum(1 for a in autos if a.status == "draft"),
             "totalEnrolled": total_enrolled,
+            "uniqueEnrolled": unique_enrolled,
             "runningEnrollments": total_running,
+            "inactiveQueuedEnrollments": total_inactive_queued,
             "completedEnrollments": total_completed,
             "failedEnrollments": total_failed_enr,
             "stoppedEnrollments": total_stopped,
