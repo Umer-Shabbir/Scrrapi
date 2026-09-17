@@ -457,3 +457,130 @@ def test_marketing_api_crud_and_lifecycle(
     assert api_client.delete(f"/api/marketing/templates/{tmpl_id}").status_code == 204
     assert api_client.delete(f"/api/marketing/automations/{auto_id}").status_code == 204
     assert api_client.delete(f"/api/marketing/accounts/{account['id']}").status_code == 204
+
+
+def test_delay_node_hardening_live_shortening_and_validation(
+    db_session: Session, test_user: User
+) -> None:
+    from app.marketing.engine import _compute_delay_delta
+    from app.marketing.graph import validate_graph
+    from app.marketing.simulator import simulate_workflow
+
+    # Non-numeric amount/jitter must return validation errors (not raise ValueError)
+    bad_delay = {
+        "nodes": [
+            {"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "data": {}},
+            {
+                "id": "d",
+                "type": "delay",
+                "position": {"x": 0, "y": 100},
+                "data": {
+                    "amount": "abc",
+                    "unit": "hours",
+                    "jitterMinMinutes": "bad",
+                    "jitterMaxMinutes": 5,
+                },
+            },
+        ],
+        "edges": [{"id": "e1", "source": "s", "target": "d"}],
+    }
+    res_bad = validate_graph(bad_delay, {}, has_lead_set=True)
+    assert res_bad["valid"] is False
+    assert len(res_bad["errors"]) >= 2
+
+    # Negative amount never produces negative timedelta
+    assert _compute_delay_delta({"amount": -5, "unit": "hours"}) == timedelta(0)
+
+    # Live shortening unblocks a waiting lead on the next tick
+    t0 = datetime(2026, 12, 29, 10, 0, 0)
+    ls = LeadSet(id=uuid.uuid4(), owner_id=test_user.id, name="Delay Set")
+    job = Job(id=uuid.uuid4(), source="google", status="done", created_by=test_user.id)
+    db_session.add_all([ls, job])
+    db_session.flush()
+    lead = Result(
+        id=uuid.uuid4(),
+        job_id=job.id,
+        name="Delay Lead",
+        email="owner@delay.example",
+        status="open",
+        scraped_at=t0,
+    )
+    db_session.add(lead)
+    db_session.flush()
+    db_session.add(
+        LeadSetMember(
+            id=uuid.uuid4(),
+            lead_set_id=ls.id,
+            result_id=lead.id,
+            dedupe_key=compute_dedupe_key(lead),
+        )
+    )
+    graph = {
+        "nodes": [
+            {"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "data": {}},
+            {
+                "id": "d",
+                "type": "delay",
+                "position": {"x": 0, "y": 100},
+                "data": {
+                    "amount": 7,
+                    "unit": "days",
+                    "jitterMinMinutes": 5,
+                    "jitterMaxMinutes": 15,
+                    "waitForSendWindow": False,
+                },
+            },
+            {"id": "end", "type": "stop", "position": {"x": 0, "y": 200}, "data": {}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "d"},
+            {"id": "e2", "source": "d", "target": "end"},
+        ],
+    }
+    auto = Automation(
+        id=uuid.uuid4(),
+        owner_id=test_user.id,
+        name="Delay Live Shorten",
+        lead_set_id=ls.id,
+        status="active",
+        graph_json=graph,
+    )
+    db_session.add(auto)
+    db_session.commit()
+
+    # Simulator shows jitter note
+    sim = simulate_workflow(db_session, auto, lead, now_utc=t0)
+    wait_step = next(t for t in sim["trace"] if t["nodeId"] == "d")
+    assert "jitter" in wait_step["summary"]
+
+    # t=0: enters 7-day wait
+    run_automation_batch(db_session, auto, now_utc=t0)
+    enr = db_session.execute(
+        select(AutomationEnrollment).where(AutomationEnrollment.result_id == lead.id)
+    ).scalar_one()
+    assert enr.status == "waiting"
+
+    # Shorten delay from 7 days to 1 hour -> unblocks at t+2h!
+    new_g = {
+        **graph,
+        "nodes": [
+            graph["nodes"][0],
+            {
+                **graph["nodes"][1],
+                "data": {
+                    "amount": 1,
+                    "unit": "hours",
+                    "jitterMinMinutes": 0,
+                    "jitterMaxMinutes": 0,
+                    "waitForSendWindow": False,
+                },
+            },
+            graph["nodes"][2],
+        ],
+    }
+    auto.graph_json = new_g
+    db_session.commit()
+
+    run_automation_batch(db_session, auto, now_utc=t0 + timedelta(hours=2))
+    db_session.refresh(enr)
+    assert enr.status == "completed"

@@ -569,3 +569,138 @@ def test_automation_analytics_includes_general_workflow_metrics(
     assert enrich_cat["flowsCount"] == 1
     assert enrich_cat["runs"] == 1
 
+
+def test_inactive_queued_and_unique_enrolled_metrics(
+    client: TestClient, db_session: Session, user: User
+) -> None:
+    ls = LeadSet(id=uuid.uuid4(), owner_id=user.id, name="Shared Set")
+    db_session.add(ls)
+    db_session.commit()
+    lead = _make_lead(db_session, user, ls, "Shared Co", "shared@example.com")
+
+    stopped_auto = Automation(
+        id=uuid.uuid4(),
+        owner_id=user.id,
+        name="Stopped Flow",
+        lead_set_id=ls.id,
+        status="stopped",
+        graph_json={"nodes": [], "edges": []},
+    )
+    draft_auto = Automation(
+        id=uuid.uuid4(),
+        owner_id=user.id,
+        name="Draft Flow",
+        lead_set_id=ls.id,
+        status="draft",
+        graph_json={"nodes": [], "edges": []},
+    )
+    db_session.add_all([stopped_auto, draft_auto])
+    db_session.flush()
+    db_session.add_all(
+        [
+            AutomationEnrollment(
+                id=uuid.uuid4(),
+                automation_id=stopped_auto.id,
+                result_id=lead.id,
+                dedupe_key="k-stopped",
+                status="pending",
+            ),
+            AutomationEnrollment(
+                id=uuid.uuid4(),
+                automation_id=draft_auto.id,
+                result_id=lead.id,
+                dedupe_key="k-draft",
+                status="waiting",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    listed = client.get("/api/marketing/automations").json()
+    assert listed["summary"]["activeAutomations"] == 0
+    assert listed["summary"]["totalRunning"] == 0
+    assert listed["summary"]["totalInactiveQueued"] == 2
+    assert listed["summary"]["totalEnrolled"] == 2
+    assert listed["summary"]["uniqueEnrolled"] == 1
+
+    an = client.get("/api/marketing/analytics").json()
+    ov = an["overview"]
+    assert ov["activeAutomations"] == 0
+    assert ov["runningEnrollments"] == 0
+    assert ov["inactiveQueuedEnrollments"] == 2
+    assert ov["totalEnrolled"] == 2
+    assert ov["uniqueEnrolled"] == 1
+    assert all(a["running"] == 0 and a["queuedInactive"] == 1 for a in an["automations"])
+
+
+def test_ab_split_hardening_sticky_and_safe_percent(db_session: Session, user: User) -> None:
+    from app.marketing.engine import _execute_single_node_step, _pick_ab_variant
+
+    ls = LeadSet(id=uuid.uuid4(), owner_id=user.id, name="AB Set")
+    db_session.add(ls)
+    db_session.commit()
+    lead = _make_lead(db_session, user, ls, "AB Co", "ab@example.com")
+    auto = Automation(
+        id=uuid.uuid4(),
+        owner_id=user.id,
+        name="AB Test",
+        lead_set_id=ls.id,
+        status="active",
+        ab_counter=0,
+        graph_json={"nodes": [], "edges": []},
+    )
+    db_session.add(auto)
+    db_session.flush()
+
+    # Exact 50/50 over 100 leads, and safe handling of None / non-numeric percent
+    picks = [_pick_ab_variant(auto, {"variantAPercent": None}) for _ in range(100)]
+    assert picks.count("a") == 50
+    assert picks.count("b") == 50
+    assert _pick_ab_variant(auto, {"variantAPercent": "invalid"}) in {"a", "b"}
+
+    # Sticky variant per node (retry does not re-roll or bump ab_counter)
+    enr = AutomationEnrollment(
+        id=uuid.uuid4(),
+        automation_id=auto.id,
+        result_id=lead.id,
+        dedupe_key="ab-k",
+        status="active",
+        node_state_json={},
+    )
+    db_session.add(enr)
+    db_session.flush()
+    before_counter = auto.ab_counter
+    node = {"id": "ab1", "type": "ab_split", "data": {"variantAPercent": 50}}
+    outgoing = {"ab1": [{"source": "ab1", "target": "end", "sourceHandle": "a"},
+                        {"source": "ab1", "target": "end", "sourceHandle": "b"}]}
+    _k1, _t1, h1, _l1 = _execute_single_node_step(
+        db_session,
+        automation=auto,
+        enrollment=enr,
+        result=lead,
+        node_id="ab1",
+        node=node,
+        outgoing_by_source=outgoing,
+        score_weights={},
+        now_utc=utc_now(),
+    )
+    mid_counter = auto.ab_counter
+    assert mid_counter == before_counter + 1
+    assert enr.node_state_json["last_node"]["type"] == "ab_split"
+    assert enr.node_state_json["last_node"]["branch"] == h1
+
+    # Re-running the same node for the same enrollment stays sticky
+    _k2, _t2, h2, _l2 = _execute_single_node_step(
+        db_session,
+        automation=auto,
+        enrollment=enr,
+        result=lead,
+        node_id="ab1",
+        node=node,
+        outgoing_by_source=outgoing,
+        score_weights={},
+        now_utc=utc_now(),
+    )
+    assert h2 == h1
+    assert auto.ab_counter == mid_counter
+
