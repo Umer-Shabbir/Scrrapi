@@ -1,0 +1,86 @@
+/* Global design-system theme tokens (DESIGN.md §2 & §11).
+   Dark mode is a role swap: ground and ink trade places while accents keep
+   their hues, and text on accent fills stays near-black (--on-accent). */
+
+:root {
+  /* ground & ink */
+  --ink: #111111;
+  --ink-60: #6b6b63;
+  --bg: #fff9ec;
+  --white: #ffffff;
+  --sand: #f2eedd;
+  --rule: #e4dcc4;
+
+  /* accents (unchanged across modes) */
+  --yellow: #ffd23f;
+  --green: #3ddc84;
+  --pink: #ff5c8a;
+  --blue: #4d7fff;
+  --purple: #b18cff;
+  --orange: #ff8a3d;
+  --on-accent: #111111;
+
+  /* high-contrast text accents on light/dark surfaces */
+  --text-blue: #1d4ed8;
+  --text-pink: #be123c;
+  --text-green: #15803d;
+  --text-orange: #b45309;
+
+  /* interactive tints & subtle surfaces */
+  --scrim: rgba(17, 17, 17, 0.7);
+  --row-hover: #ebe5cf;
+  --row-selected: #eef3ff;
+  --row-selected-hover: #e1ebff;
+  --row-expanded-hover: #f7eed6;
+  --tint-purple: #f7f3ff;
+  --tint-unread: #fff4c2;
+  --canvas-dot: #c5bca3;
+  --scrollbar-thumb: #c8bfa4;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  /* ground & ink swapped */
+  --ink: #f5f0e3;
+  --ink-60: #9a9a8c;
+  --bg: #14140f;
+  --white: #1e1e18;
+  --sand: #2a2a22;
+  --rule: #3a3a30;
+
+  /* high-contrast text accents on dark surfaces */
+  --text-blue: #7aa2f7;
+  --text-pink: #ff7a9e;
+  --text-green: #4ade80;
+  --text-orange: #fbbf24;
+
+  /* interactive tints & subtle surfaces */
+  --scrim: rgba(0, 0, 0, 0.75);
+  --row-hover: #2f2f26;
+  --row-selected: #1e2a45;
+  --row-selected-hover: #243356;
+  --row-expanded-hover: #26251d;
+  --tint-purple: #282238;
+  --tint-unread: #332c14;
+  --canvas-dot: #3a3a30;
+  --scrollbar-thumb: #4a4a3f;
+
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+}
+
+input,
+select,
+textarea {
+  color: var(--ink);
+}
+
+button {
+  color: inherit;
+}

@@ -11,6 +11,7 @@ import { JobDraftProvider } from "./state/JobDraftContext";
 // console errors" disclosure reads from -- must run before anything else can
 // log, so imported for its side effect only, first.
 import "./errorLog";
+import "./theme.css";
 import "./animations.css";
 import "./responsive.css";
 

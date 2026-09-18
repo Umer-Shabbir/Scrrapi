@@ -4,27 +4,28 @@
 // MUI palette until every screen using AppLayout has been rebuilt.
 
 export const color = {
-  ink: "#111111",
-  white: "#ffffff",
-  ink60: "#6b6b63",
-  blue: "#4d7fff",
-  pink: "#ff5c8a",
-  yellow: "#ffd23f",
-  green: "#3ddc84",
-  purple: "#b18cff",
-  orange: "#ff8a3d",
-  sand: "#f2eedd",
-  rule: "#e4dcc4",
-  bg: "#fff9ec",
+  ink: "var(--ink)",
+  white: "var(--white)",
+  ink60: "var(--ink-60)",
+  blue: "var(--blue)",
+  pink: "var(--pink)",
+  yellow: "var(--yellow)",
+  green: "var(--green)",
+  purple: "var(--purple)",
+  orange: "var(--orange)",
+  onAccent: "var(--on-accent)",
+  sand: "var(--sand)",
+  rule: "var(--rule)",
+  bg: "var(--bg)",
 } as const;
 
-// High-contrast text variants for use on light surfaces (white / bg / sand).
-// Base accent tokens above are fills; these pass WCAG AA (>= 4.5:1) as text.
+// High-contrast text variants for use on light/dark surfaces (white / bg / sand).
+// Base accent tokens above are fills; these pass WCAG AA (>= 4.5:1) as text in both modes.
 export const textColor = {
-  blue: "#1d4ed8",   // 6.70:1 on white, 6.39:1 on bg
-  pink: "#be123c",   // 6.29:1 on white, 5.99:1 on bg
-  green: "#15803d",  // 5.02:1 on white, 4.78:1 on bg
-  orange: "#b45309", // 5.02:1 on white, 4.79:1 on bg
+  blue: "var(--text-blue)",
+  pink: "var(--text-pink)",
+  green: "var(--text-green)",
+  orange: "var(--text-orange)",
 } as const;
 
 export const font = {
@@ -71,4 +72,4 @@ export const mq = {
 // onboarding frames, plus ad hoc copies in LeadDetailDrawer/JobControls that
 // happened to already match this value by coincidence, not by sharing a
 // token). Single source of truth so a future spec change is a one-line edit.
-export const scrim = "rgba(17,17,17,0.7)";
+export const scrim = "var(--scrim)";

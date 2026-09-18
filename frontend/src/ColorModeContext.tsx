@@ -2,7 +2,7 @@
 // AuthContext because it applies to the sign-in screen too, which renders outside
 // the authenticated tree.
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import type { PaletteMode } from "@mui/material";
@@ -17,6 +17,11 @@ const ColorModeContext = createContext<ColorModeContextValue | null>(null);
 
 export function ColorModeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<PaletteMode>(loadMode);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", mode);
+    document.documentElement.style.colorScheme = mode;
+  }, [mode]);
 
   const toggle = useCallback(() => {
     setMode((prev) => {

@@ -23,8 +23,8 @@ export function buildTheme(mode: PaletteMode): Theme {
       warning: { main: dark ? "#e0af68" : "#a86b12" },
       error: { main: dark ? "#f7768e" : "#c62839" },
       background: {
-        default: dark ? "#11141c" : "#f5f6f9",
-        paper: dark ? "#181c26" : "#ffffff",
+        default: dark ? "#14140f" : "#fff9ec",
+        paper: dark ? "#1e1e18" : "#ffffff",
       },
     },
     shape: { borderRadius: 10 },
