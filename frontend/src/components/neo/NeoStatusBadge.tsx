@@ -43,7 +43,7 @@ export default function NeoStatusBadge({ status }: { status: JobStatus }) {
         fontSize: "10.5px",
         letterSpacing: "0.42px",
         textTransform: "uppercase",
-        color: color.ink,
+        color: color.onAccent,
         whiteSpace: "nowrap",
         transition: "background 160ms cubic-bezier(0.2, 0, 0, 1)",
       }}

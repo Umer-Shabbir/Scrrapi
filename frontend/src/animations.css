@@ -74,7 +74,7 @@
    skeleton (Dashboard, Results, Team, Audit Log, ...) reads as "loading"
    the same way instead of a flat static grey block. */
 .neo-skeleton {
-  background: linear-gradient(90deg, #e4dcc4 25%, #f2eedd 50%, #e4dcc4 75%);
+  background: linear-gradient(90deg, var(--rule) 25%, var(--sand) 50%, var(--rule) 75%);
   background-size: 200% 100%;
   animation: neoShimmer 1.4s ease-in-out infinite;
 }
@@ -144,6 +144,6 @@
   }
   .neo-skeleton {
     animation: none !important;
-    background: #e4dcc4;
+    background: var(--rule);
   }
 }

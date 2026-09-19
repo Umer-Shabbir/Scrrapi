@@ -37,7 +37,7 @@ export default function NeoCheckbox({ checked, onChange, disabled }: NeoCheckbox
         <svg key="tick" className="neo-pop" width="14" height="14" viewBox="0 0 14 14" fill="none">
           <path
             d="M2.5 7.5L5.5 10.5L11.5 3.5"
-            stroke={color.white}
+            stroke={color.onAccent}
             strokeWidth="2.5"
             strokeLinecap="square"
             strokeLinejoin="miter"

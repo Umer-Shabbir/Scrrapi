@@ -13,6 +13,10 @@ interface NeoButtonProps {
   loading?: boolean;
   fullWidth?: boolean;
   size?: "md" | "sm";
+  title?: string;
+  id?: string;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
 }
 
 // Marches left-to-right in a loop (each square's opacity pulses out of phase)
@@ -41,6 +45,10 @@ export default function NeoButton({
   loading,
   fullWidth,
   size = "md",
+  title,
+  id,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
 }: NeoButtonProps) {
   const inactive = disabled || loading;
   const height = size === "sm" ? 32 : 48;
@@ -78,11 +86,11 @@ export default function NeoButton({
     labelColor = color.ink60;
   } else if (variant === "primary") {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.blue, boxShadow: shadow.sm };
-    labelColor = color.ink;
+    labelColor = color.onAccent;
     liftable = true;
   } else if (variant === "destructive") {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.pink, boxShadow: shadow.sm };
-    labelColor = color.ink;
+    labelColor = color.onAccent;
     liftable = true;
   } else {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.white };
@@ -91,9 +99,13 @@ export default function NeoButton({
 
   return (
     <button
+      id={id}
       type={type}
       onClick={onClick}
       disabled={inactive}
+      title={title}
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       className={liftable ? "neo-btn-liftable" : undefined}
       style={{ ...style, color: labelColor }}
     >

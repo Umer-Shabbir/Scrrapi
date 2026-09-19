@@ -56,7 +56,7 @@ export function SkeletonCard({ height = 120 }: { height?: number }) {
       style={{
         height,
         border: `3px solid ${color.ink}`,
-        boxShadow: "6px 6px 0px 0px #111",
+        boxShadow: `6px 6px 0px 0px ${color.ink}`,
         background: color.white,
         padding: 14,
         display: "flex",
@@ -81,7 +81,7 @@ export function SkeletonStatTile() {
       style={{
         flex: 1,
         border: `3px solid ${color.ink}`,
-        boxShadow: "6px 6px 0px 0px #111",
+        boxShadow: `6px 6px 0px 0px ${color.ink}`,
         background: color.white,
         padding: 16,
         display: "flex",
