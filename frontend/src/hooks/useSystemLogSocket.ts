@@ -45,6 +45,8 @@ export function useSystemLogSocket(enabled: boolean): SystemLogSocketState {
   const [entries, setEntries] = useState<SystemLogEntry[]>([]);
   const [connected, setConnected] = useState(false);
   const seq = useRef(0);
+  const lastEventId = useRef<string | null>(null);
+  const seenIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!enabled) return;
@@ -56,9 +58,9 @@ export function useSystemLogSocket(enabled: boolean): SystemLogSocketState {
 
     const connect = () => {
       const token = getToken() ?? "";
-      socket = new WebSocket(
-        `${wsBaseUrl()}/api/system/events/stream?token=${encodeURIComponent(token)}`,
-      );
+      const params = new URLSearchParams({ token });
+      if (lastEventId.current) params.set("after", lastEventId.current);
+      socket = new WebSocket(`${wsBaseUrl()}/api/system/events/stream?${params.toString()}`);
 
       socket.onopen = () => {
         attempt = 0;
@@ -75,6 +77,15 @@ export function useSystemLogSocket(enabled: boolean): SystemLogSocketState {
 
       socket.onmessage = (event) => {
         const frame = JSON.parse(event.data) as JobActivityEvent & { jobId: string };
+        if (frame.eventId) {
+          if (seenIds.current.has(frame.eventId)) return;
+          seenIds.current.add(frame.eventId);
+          if (seenIds.current.size > MAX_ENTRIES * 2) {
+            const oldest = seenIds.current.values().next().value;
+            if (oldest !== undefined) seenIds.current.delete(oldest);
+          }
+          lastEventId.current = frame.eventId;
+        }
         const entry: SystemLogEntry = { ...frame, seq: seq.current++, receivedAt: Date.now() };
         setEntries((previous) => [entry, ...previous].slice(0, MAX_ENTRIES));
       };

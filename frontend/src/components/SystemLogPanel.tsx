@@ -20,7 +20,7 @@ interface Props {
 
 export default function SystemLogPanel({ entries, connected }: Props) {
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px #111" }}>
+    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderBottom: `2px solid ${color.rule}` }}>
         <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink, textTransform: "uppercase" }}>
           Live log
@@ -38,15 +38,31 @@ export default function SystemLogPanel({ entries, connected }: Props) {
             Nothing running right now — this fills in the moment a job starts.
           </p>
         ) : (
-          entries.map((entry) => {
+          entries
+            .filter((entry, idx, arr) => {
+              // Collapse noisy place_started/place_detail rows immediately followed
+              // by a saved result for the same job + business name.
+              if (entry.type === "place_detail" && entry.name && idx > 0) {
+                const prev = arr[idx - 1];
+                if (
+                  prev.type === "result" &&
+                  prev.jobId === entry.jobId &&
+                  prev.result?.name === entry.name
+                ) {
+                  return false;
+                }
+              }
+              return true;
+            })
+            .map((entry) => {
             const line = describeActivity(entry);
             return (
               <div
-                key={entry.seq}
+                key={entry.eventId ?? entry.seq}
                 style={{ display: "flex", gap: 12, padding: "8px 16px", borderTop: `1px solid ${color.rule}`, alignItems: "flex-start" }}
               >
                 <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, whiteSpace: "nowrap", marginTop: 2, flexShrink: 0 }}>
-                  {clockTime(entry.receivedAt)}
+                  {clockTime(entry.timestamp ?? entry.receivedAt)}
                 </span>
                 <span
                   style={{
@@ -61,19 +77,22 @@ export default function SystemLogPanel({ entries, connected }: Props) {
                 >
                   #{entry.jobId.slice(0, 8)}
                 </span>
-                <div style={{ minWidth: 0 }}>
-                  <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink, overflowWrap: "anywhere" }}>
                     <span style={{ display: "inline-block", width: 8, height: 8, background: TONE_COLOR[line.tone], border: `1px solid ${color.ink}`, marginRight: 8, verticalAlign: "middle" }} />
                     {line.title}
                   </p>
                   {line.detail && (
                     <p
+                      title={entry.searchUrl || entry.placeUrl || line.detail}
                       style={{
                         margin: "3px 0 0",
-                        fontFamily: line.detail.startsWith("http") ? font.mono : font.body,
+                        fontFamily: line.detail.startsWith("http") || line.detail.includes(".google.") ? font.mono : font.body,
                         fontSize: 12,
                         color: color.ink60,
-                        overflowWrap: "anywhere",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
                       }}
                     >
                       {line.detail}

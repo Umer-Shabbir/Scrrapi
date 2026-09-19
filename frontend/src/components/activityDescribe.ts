@@ -42,12 +42,26 @@ function hostOf(url: string): string {
   }
 }
 
+/** Shorten a long search/place URL so raw Google Maps query strings never
+ * flood the live log with unbroken text. */
+function shortenUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.host.replace(/^www\./, "");
+    const path = parsed.pathname.length > 36 ? `${parsed.pathname.slice(0, 36)}…` : parsed.pathname;
+    return `${host}${path === "/" ? "" : path}`;
+  } catch {
+    return url.length > 60 ? `${url.slice(0, 60)}…` : url;
+  }
+}
+
 export function describeActivity(entry: JobActivityEvent): Line {
   switch (entry.type) {
     case "target_started":
       return {
         title: `Searching "${entry.keyword}" in ${entry.location}`,
-        detail: entry.searchUrl,
+        detail: shortenUrl(entry.searchUrl),
         tone: "info",
       };
     case "feed_done":
@@ -57,11 +71,11 @@ export function describeActivity(entry: JobActivityEvent): Line {
         tone: entry.placesFound ? "info" : "warning",
       };
     case "place_started":
-      return { title: "Opening place page", detail: entry.placeUrl, tone: "muted" };
+      return { title: "Opening place page", detail: shortenUrl(entry.placeUrl), tone: "muted" };
     case "place_detail":
       return {
-        title: entry.name ?? "Place page loaded",
-        detail: `${fieldSummary(entry)} — looking for a website and email…`,
+        title: `Inspecting ${entry.name ?? "place"}`,
+        detail: "Checking website & contact details…",
         tone: "info",
       };
     case "site_crawled": {
@@ -148,8 +162,10 @@ export function describeActivity(entry: JobActivityEvent): Line {
   }
 }
 
-export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], {
+export function clockTime(value: number | string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",

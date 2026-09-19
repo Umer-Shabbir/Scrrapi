@@ -19,7 +19,7 @@ interface Props {
 
 export default function ActivityFeed({ entries, connected, live }: Props) {
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px #111" }}>
+    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderBottom: `2px solid ${color.rule}` }}>
         <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink, textTransform: "uppercase" }}>
           Live activity
@@ -41,11 +41,11 @@ export default function ActivityFeed({ entries, connected, live }: Props) {
             const line = describeActivity(entry);
             return (
               <div
-                key={entry.seq}
+                key={entry.eventId ?? entry.seq}
                 style={{ display: "flex", gap: 12, padding: "10px 16px", borderTop: `1px solid ${color.rule}`, alignItems: "flex-start" }}
               >
                 <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, whiteSpace: "nowrap", marginTop: 2, flexShrink: 0 }}>
-                  {clockTime(entry.receivedAt)}
+                  {clockTime(entry.timestamp ?? entry.receivedAt)}
                 </span>
                 <div style={{ minWidth: 0 }}>
                   <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: TONE_COLOR[line.tone] === color.ink60 ? color.ink : color.ink }}>

@@ -42,6 +42,10 @@ export interface JobProgressEvent {
 /** One worker action. `type` is the discriminator; the rest is free-form. */
 export interface JobActivityEvent {
   type: string;
+  /** Redis stream entry id (`<ms>-<seq>`), used for deduplication and reconnect cursors. */
+  eventId?: string;
+  /** Server-side UTC ISO timestamp when the event was published. */
+  timestamp?: string;
   targetId?: string;
   keyword?: string;
   location?: string;
@@ -119,6 +123,8 @@ export function useJobSocket(jobId: string | undefined): JobSocketState {
   const [activity, setActivity] = useState<JobActivityEntry[]>([]);
   const [connected, setConnected] = useState(false);
   const seq = useRef(0);
+  const lastEventId = useRef<string | null>(null);
+  const seenIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!jobId) return;
@@ -126,6 +132,8 @@ export function useJobSocket(jobId: string | undefined): JobSocketState {
     setProgress(null);
     setActivity([]);
     seq.current = 0;
+    lastEventId.current = null;
+    seenIds.current.clear();
 
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -137,9 +145,9 @@ export function useJobSocket(jobId: string | undefined): JobSocketState {
       // rides in as a query param instead (backend: _authenticate_ws). Re-read
       // fresh on every (re)connect so a token refreshed mid-session is picked up.
       const token = getToken() ?? "";
-      socket = new WebSocket(
-        `${wsBaseUrl()}/api/jobs/${jobId}/stream?token=${encodeURIComponent(token)}`,
-      );
+      const params = new URLSearchParams({ token });
+      if (lastEventId.current) params.set("after", lastEventId.current);
+      socket = new WebSocket(`${wsBaseUrl()}/api/jobs/${jobId}/stream?${params.toString()}`);
 
       socket.onopen = () => {
         attempt = 0;
@@ -157,8 +165,18 @@ export function useJobSocket(jobId: string | undefined): JobSocketState {
       socket.onmessage = (event) => {
         const frame = JSON.parse(event.data) as { kind?: string } & Record<string, unknown>;
         if (frame.kind === "activity") {
+          const activityFrame = frame as unknown as JobActivityEvent;
+          if (activityFrame.eventId) {
+            if (seenIds.current.has(activityFrame.eventId)) return;
+            seenIds.current.add(activityFrame.eventId);
+            if (seenIds.current.size > MAX_ACTIVITY * 2) {
+              const oldest = seenIds.current.values().next().value;
+              if (oldest !== undefined) seenIds.current.delete(oldest);
+            }
+            lastEventId.current = activityFrame.eventId;
+          }
           const entry: JobActivityEntry = {
-            ...(frame as unknown as JobActivityEvent),
+            ...activityFrame,
             seq: seq.current++,
             receivedAt: Date.now(),
           };
