@@ -245,7 +245,7 @@ function ColumnPicker({
               zIndex: 11,
               background: color.white,
               border: `3px solid ${color.ink}`,
-              boxShadow: "6px 6px 0px 0px #111",
+              boxShadow: `6px 6px 0px 0px ${color.ink}`,
               padding: 12,
               width: 200,
               maxHeight: 320,
@@ -311,7 +311,7 @@ export default function ResultsGrid({
   const rangeEnd = Math.min(totalCount, page * pageSize);
 
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px #111" }}>
+    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}` }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", borderBottom: `2px solid ${color.rule}` }}>
         <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink60 }}>
           {totalCount === 0 ? "0 leads" : `Showing ${rangeStart}–${rangeEnd} of ${totalCount.toLocaleString()} leads`}
@@ -339,6 +339,7 @@ export default function ResultsGrid({
               <tr style={{ background: color.sand }}>
                 {selectable && (
                   <th
+                    scope="col"
                     style={{
                       width: 40,
                       padding: "10px 8px 10px 12px",
@@ -357,6 +358,7 @@ export default function ResultsGrid({
                 {columns.map((col) => (
                   <th
                     key={col.field}
+                    scope="col"
                     style={{
                       textAlign: "left",
                       padding: "10px 12px",
@@ -394,7 +396,7 @@ export default function ResultsGrid({
               {!loading &&
                 results.map((result, i) => {
                   const rowSelected = selectable && selectedIds!.has(result.id);
-                  const rowBg = rowSelected ? "#eef3ff" : color.white;
+                  const rowBg = rowSelected ? "var(--row-selected)" : color.white;
                   return (
                   <tr
                     key={result.id}

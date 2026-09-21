@@ -775,7 +775,7 @@ function AiIcebreakerCard({ lead }: { lead: LeadDetail }) {
   return (
     <Card
       title="AI Icebreaker"
-      bg="#f7f3ff"
+      bg="var(--tint-purple)"
       fullSpan
       action={<CopyButton value={lead.aiIcebreaker} />}
     >

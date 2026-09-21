@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import LightModeIcon from "@mui/icons-material/LightMode";
+import LogoutIcon from "@mui/icons-material/Logout";
 import MenuIcon from "@mui/icons-material/Menu";
 import SearchIcon from "@mui/icons-material/Search";
 import WorkOutlineIcon from "@mui/icons-material/WorkOutline";
@@ -24,6 +25,7 @@ import AccountTreeIcon from "@mui/icons-material/AccountTree";
 import AlternateEmailIcon from "@mui/icons-material/AlternateEmail";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import DraftsIcon from "@mui/icons-material/Drafts";
+import ForumIcon from "@mui/icons-material/Forum";
 import InboxIcon from "@mui/icons-material/Inbox";
 import SettingsApplicationsIcon from "@mui/icons-material/SettingsApplications";
 import DnsIcon from "@mui/icons-material/Dns";
@@ -77,11 +79,12 @@ function useNavItems(): NavItem[] {
     { label: "Locations", to: "/locations", group: "RUN", badge: locations.length || undefined, tourAnchor: "locations", icon: PlaceIcon },
     { label: "Templates", to: "/templates", group: "RUN", tourAnchor: "templates", icon: DescriptionIcon },
     { label: "Schedules", to: "/schedules", group: "RUN", tourAnchor: "schedules", icon: ScheduleIcon },
-    { label: "Lead Sets", to: "/lead-sets", group: "DATA", icon: LayersIcon },
+    { label: "All Leads", to: "/lead-sets", group: "DATA", icon: LayersIcon },
     { label: "Suppression", to: "/suppression", group: "DATA", tourAnchor: "suppression", icon: BlockIcon },
     { label: "Automations", to: "/automations", group: "AUTOMATION", icon: AccountTreeIcon },
     { label: "Reports", to: "/automations/reports", group: "AUTOMATION", icon: BarChartIcon },
     { label: "Inbox", to: "/automations/inbox", group: "AUTOMATION", icon: InboxIcon },
+    { label: "Follow-Up Tasks", to: "/automations/tasks", group: "AUTOMATION", icon: ForumIcon },
     { label: "Email Accounts", to: "/automations/accounts", group: "AUTOMATION", icon: AlternateEmailIcon },
     { label: "Email Templates", to: "/automations/templates", group: "AUTOMATION", icon: DraftsIcon },
     { label: "Keys & Alerts", to: "/automations/settings", group: "AUTOMATION", icon: SettingsApplicationsIcon },
@@ -121,10 +124,9 @@ function Brand({ size = "md" }: { size?: "md" | "sm" }) {
   );
 }
 
-function TopBar({ isMobile, onMenuClick }: { isMobile: boolean; onMenuClick: () => void }) {
-  const { user, license, signOut } = useAuth();
+function TopBar({ showMenuButton, isMobile, onMenuClick }: { showMenuButton: boolean; isMobile: boolean; onMenuClick: () => void }) {
+  const { user, signOut } = useAuth();
   const { mode, toggle } = useColorMode();
-  const navigate = useNavigate();
 
   return (
     <div
@@ -145,16 +147,18 @@ function TopBar({ isMobile, onMenuClick }: { isMobile: boolean; onMenuClick: () 
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-        {isMobile && (
+        {showMenuButton && (
           <button
             type="button"
             onClick={onMenuClick}
-            title="Open navigation"
+            title="Open navigation menu"
+            aria-label="Open navigation menu"
             style={{
               width: 32,
               height: 32,
               border: `3px solid ${color.ink}`,
               background: color.white,
+              color: color.ink,
               display: "grid",
               placeItems: "center",
               cursor: "pointer",
@@ -170,38 +174,6 @@ function TopBar({ isMobile, onMenuClick }: { isMobile: boolean; onMenuClick: () 
       <div style={{ flex: 1, maxWidth: 480, minWidth: 0 }} />
 
       <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 20, minWidth: 0 }}>
-        {/* Full "LICENSED"/"NO LICENSE" label reads fine down to 1024, but at
-            768 it's the item most likely to force the horizontal scroll that
-            clipped the top-bar's right quarter (cross-cutting #4) -- shrink
-            to just the glyph once mobile, the color still carries the state. */}
-        {license && (
-          <button
-            type="button"
-            onClick={() => navigate("/account")}
-            title="Account & billing"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              height: 18,
-              padding: "0 8px",
-              border: `2px solid ${color.ink}`,
-              background: license.active ? color.green : color.pink,
-              fontFamily: font.body,
-              fontWeight: 700,
-              fontSize: "10.5px",
-              letterSpacing: "0.42px",
-              textTransform: "uppercase",
-              whiteSpace: "nowrap",
-              cursor: "pointer",
-              flexShrink: 0,
-            }}
-          >
-            {isMobile
-              ? license.active ? "✓" : "✕"
-              : license.active ? "✓ LICENSED" : "✕ NO LICENSE"}
-          </button>
-        )}
-
         <button
           type="button"
           onClick={toggle}
@@ -211,6 +183,7 @@ function TopBar({ isMobile, onMenuClick }: { isMobile: boolean; onMenuClick: () 
             height: 32,
             border: `3px solid ${color.ink}`,
             background: color.white,
+            color: color.ink,
             display: "grid",
             placeItems: "center",
             cursor: "pointer",
@@ -222,40 +195,34 @@ function TopBar({ isMobile, onMenuClick }: { isMobile: boolean; onMenuClick: () 
         <button
           type="button"
           onClick={signOut}
-          title={user ? `Sign out ${user.email}` : "Sign out"}
+          title={user ? `Sign out (${user.email})` : "Sign out"}
+          aria-label={user ? `Sign out ${user.email}` : "Sign out"}
+          className="neo-btn-liftable"
           style={{
-            display: "flex",
+            height: 32,
+            width: isMobile ? 32 : undefined,
+            display: "inline-flex",
             alignItems: "center",
+            justifyContent: "center",
             gap: 6,
-            border: "none",
-            background: "transparent",
+            padding: isMobile ? 0 : "0 12px",
+            border: `3px solid ${color.ink}`,
+            background: color.white,
+            boxShadow: `2px 2px 0px 0px ${color.ink}`,
+            color: color.ink,
+            fontFamily: font.body,
+            fontWeight: 700,
+            fontSize: 12,
+            letterSpacing: "0.36px",
+            textTransform: "uppercase",
+            whiteSpace: "nowrap",
             cursor: "pointer",
-            padding: 0,
+            flexShrink: 0,
+            boxSizing: "border-box",
           }}
         >
-          <span style={{ width: 28, height: 28, background: color.purple, border: `3px solid ${color.ink}`, flexShrink: 0 }} />
-          {/* Email label drops at mobile -- the avatar square plus this
-              button's own title tooltip already carry "who's signed in";
-              full-width nowrap text here was the other main overflow source
-              behind cross-cutting #4's clipped top-bar. */}
-          {!isMobile && (
-            <span
-              style={{
-                fontFamily: font.body,
-                fontWeight: 700,
-                fontSize: "10.5px",
-                letterSpacing: "0.315px",
-                textTransform: "uppercase",
-                color: color.ink,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                maxWidth: 160,
-              }}
-            >
-              {user?.email ?? "—"}
-            </span>
-          )}
+          <LogoutIcon sx={{ fontSize: isMobile ? 17 : 16 }} />
+          {!isMobile && <span>Sign out</span>}
         </button>
       </div>
     </div>
@@ -263,14 +230,16 @@ function TopBar({ isMobile, onMenuClick }: { isMobile: boolean; onMenuClick: () 
 }
 
 const SIDEBAR_COLLAPSED_KEY = "neo_sidebar_collapsed_groups";
+const DEFAULT_COLLAPSED_GROUPS: NavItem["group"][] = ["AUTOMATION", "ADMIN"];
 
 function loadCollapsedGroups(): Set<NavItem["group"]> {
   try {
     const raw = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed : []);
+    if (raw === null) return new Set(DEFAULT_COLLAPSED_GROUPS);
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed : DEFAULT_COLLAPSED_GROUPS);
   } catch {
-    return new Set();
+    return new Set(DEFAULT_COLLAPSED_GROUPS);
   }
 }
 
@@ -303,9 +272,10 @@ function Sidebar({
   const groups: NavItem["group"][] = ["RUN", "DATA", "AUTOMATION", "ADMIN"];
 
   // Ensure the group containing the current route is expanded so the active
-  // item is always visible in the sidebar.
+  // item is always visible in the sidebar, and update browser tab title.
   useEffect(() => {
     const activeItem = items.find((item) => isActive(item.to));
+    document.title = activeItem ? `${activeItem.label} — MAPSCRAPE` : "MAPSCRAPE";
     if (!activeItem) return;
     setCollapsedGroups((prev) => {
       if (!prev.has(activeItem.group)) return prev;
@@ -337,37 +307,37 @@ function Sidebar({
 
   const go = (to: string) => {
     navigate(to);
-    if (isMobile) {
+    if (isMobile || (isTablet && open)) {
       setSearch("");
       onClose();
     }
   };
 
+  const asDrawer = isMobile || (isTablet && open);
   // Mobile: render as a fixed-position overlay drawer with the same 70%-ink
   // scrim convention LeadDetailDrawer already uses (rule #7: reuse before
   // duplication), not a second squeezed-in-place rail. Unmounted entirely
   // when closed so it can't intercept clicks or show up in the tab order.
   if (isMobile && !open) return null;
 
-  // Tablet (>768px, <=1024px): rail stays mounted but collapses to icon-only
-  // -- labels/badges/tooltips are real info loss (SCREENLIST §"Categories"
-  // 1024 finding), so every icon keeps a title tooltip and an aria-label as
-  // the accessible name in place of the now-hidden visible label.
-  const iconOnly = isTablet && !isMobile;
+  // Tablet (>768px, <=1024px): rail stays mounted and narrows to icon-only
+  // when collapsed, and expands to a full labelled overlay drawer with search
+  // & groups when the TopBar menu button is clicked.
+  const iconOnly = isTablet && !isMobile && !open;
 
   const rail = (
     <nav
       aria-label="Main navigation"
-      // Only the mobile overlay drawer slides in -- the desktop rail is
+      // Only the overlay drawer slides in -- the desktop rail is
       // always-mounted chrome, sliding it in on every app load would just be
       // motion for its own sake.
-      className={`neo-sidebar-rail ${isMobile ? "neo-slide-enter" : ""}`}
+      className={`neo-sidebar-rail ${asDrawer ? "neo-slide-enter" : ""}`}
       style={{
         width: iconOnly ? 64 : 250,
         flexShrink: 0,
         borderRight: `3px solid ${color.ink}`,
         background: color.bg,
-        padding: iconOnly ? "12px 8px" : "12px 12px 24px",
+        padding: iconOnly ? "10px 8px" : "10px 12px 20px",
         display: "flex",
         flexDirection: "column",
         gap: 2,
@@ -375,7 +345,7 @@ function Sidebar({
         overflowX: "hidden",
         overscrollBehavior: "contain",
         transition: "width 160ms cubic-bezier(0.2, 0, 0, 1)",
-        ...(isMobile
+        ...(asDrawer
           ? {
               position: "fixed" as const,
               top: 0,
@@ -394,6 +364,41 @@ function Sidebar({
             }),
       }}
     >
+      {asDrawer && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 10,
+            marginBottom: 8,
+            borderBottom: `2px solid ${color.rule}`,
+            flexShrink: 0,
+          }}
+        >
+          <Brand size="sm" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close navigation menu"
+            title="Close navigation menu"
+            style={{
+              width: 28,
+              height: 28,
+              border: `2px solid ${color.ink}`,
+              background: color.white,
+              color: color.ink,
+              cursor: "pointer",
+              fontWeight: 700,
+              fontSize: 13,
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {!iconOnly && (
         <div
           style={{
@@ -414,7 +419,16 @@ function Sidebar({
             }}
           />
           <input
-            type="text"
+            type="search"
+            id="neo-sidebar-menu-filter"
+            name="neo_sidebar_menu_filter"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-form-type="other"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
@@ -428,7 +442,7 @@ function Sidebar({
               boxSizing: "border-box",
               border: `2px solid ${color.ink}`,
               background: color.white,
-              padding: query ? "0 24px 0 28px" : "0 8px 0 28px",
+              padding: query ? "0 26px 0 28px" : "0 8px 0 28px",
               fontFamily: font.body,
               fontSize: 12,
               color: color.ink,
@@ -440,16 +454,21 @@ function Sidebar({
               type="button"
               onClick={() => setSearch("")}
               aria-label="Clear menu search"
+              title="Clear menu search"
               style={{
                 position: "absolute",
-                right: 6,
+                right: 3,
                 top: "50%",
                 transform: "translateY(-50%)",
+                width: 24,
+                height: 24,
+                display: "grid",
+                placeItems: "center",
                 border: "none",
                 background: "transparent",
-                padding: 2,
+                padding: 0,
                 cursor: "pointer",
-                fontSize: 10,
+                fontSize: 11,
                 lineHeight: 1,
                 color: color.ink60,
               }}
@@ -532,16 +551,17 @@ function Sidebar({
                     onClick={() => go(item.to)}
                     title={iconOnly ? item.label : undefined}
                     aria-label={item.label}
+                    aria-current={active ? "page" : undefined}
                     className="neo-sidebar-btn"
                     style={{
-                      height: 32,
+                      height: 30,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: iconOnly ? "center" : "space-between",
                       padding: iconOnly ? 0 : "0 10px",
                       border: `3px solid ${active ? color.ink : "transparent"}`,
                       background: active ? color.yellow : "transparent",
-                      boxShadow: active ? "2px 2px 0px 0px #111" : "none",
+                      boxShadow: active ? `2px 2px 0px 0px ${color.ink}` : "none",
                       cursor: "pointer",
                       width: "100%",
                       textAlign: "left",
@@ -551,9 +571,9 @@ function Sidebar({
                     }}
                   >
                     <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                      <Icon sx={{ fontSize: 17, color: color.ink, flexShrink: 0 }} />
+                      <Icon sx={{ fontSize: 17, color: active ? color.onAccent : color.ink, flexShrink: 0 }} />
                       {!iconOnly && (
-                        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: "12.5px", color: color.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: "12.5px", color: active ? color.onAccent : color.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {item.label}
                         </span>
                       )}
@@ -569,7 +589,7 @@ function Sidebar({
                           fontFamily: font.body,
                           fontWeight: 700,
                           fontSize: 10,
-                          color: color.ink,
+                          color: color.onAccent,
                         }}
                       >
                         {item.badge}
@@ -585,7 +605,7 @@ function Sidebar({
     </nav>
   );
 
-  if (!isMobile) return rail;
+  if (!asDrawer) return rail;
 
   return (
     <>
@@ -611,11 +631,11 @@ export default function AppLayout() {
   // open state -- collapse it whenever the breakpoint itself changes.
   useEffect(() => {
     setNavOpen(false);
-  }, [isMobile]);
+  }, [isMobile, isTablet]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh", background: color.bg }}>
-      <TopBar isMobile={isMobile} onMenuClick={() => setNavOpen(true)} />
+      <TopBar showMenuButton={isMobile || isTablet} isMobile={isMobile} onMenuClick={() => setNavOpen((v) => !v)} />
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <Sidebar isMobile={isMobile} isTablet={isTablet} open={navOpen} onClose={() => setNavOpen(false)} />
         {/* key={pathname} forces a remount per route so neo-page-enter's

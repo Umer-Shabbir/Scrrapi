@@ -47,12 +47,15 @@ import type { CityPage, GeoOption, LocationTarget, ZipOption, ZipPage } from "..
 
 // Minimal sharp MUI theme scoped to the Autocomplete portals/controls so popovers,
 // icons, and progress indicators match the neobrutalist design system.
+// MUI's createTheme parses palette colors at call time (contrast/alpha helpers)
+// and rejects CSS custom properties like `var(--ink)`, so use literal hex values
+// matching theme.css; the sx/slotProps below apply CSS vars for live dark mode.
 const NEO_MUI_THEME = createTheme({
   palette: {
     mode: "light",
-    primary: { main: color.ink },
-    text: { primary: color.ink, secondary: color.ink60 },
-    background: { default: color.white, paper: color.white },
+    primary: { main: "#111111" },
+    text: { primary: "#111111", secondary: "#6b6b63" },
+    background: { default: "#ffffff", paper: "#ffffff" },
   },
   shape: { borderRadius: 0 },
   typography: {
