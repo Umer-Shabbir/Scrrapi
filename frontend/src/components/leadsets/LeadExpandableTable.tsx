@@ -40,7 +40,7 @@ const COLUMNS: ColumnDef[] = [
   { key: "name", label: "Business", sortKey: "name", minWidth: 250, defaultVisible: true },
   { key: "category", label: "Category", sortKey: "category", minWidth: 140, defaultVisible: true },
   { key: "location", label: "Location", sortKey: "city", minWidth: 150, defaultVisible: true },
-  { key: "contact", label: "Contact", minWidth: 190, defaultVisible: true },
+  { key: "contact", label: "Contact", minWidth: 230, defaultVisible: true },
   { key: "rating", label: "Rating", sortKey: "rating", minWidth: 110, defaultVisible: true },
   { key: "score", label: "Score", sortKey: "score", minWidth: 86, defaultVisible: true },
   { key: "status", label: "Status", sortKey: "status", minWidth: 105, defaultVisible: true },
@@ -428,6 +428,7 @@ function ExpandedLeadPanel({
                 <button
                   type="button"
                   title={`Remove from ${s.name}`}
+                  aria-label={`Remove from ${s.name}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRemoveLeadFromSet(lead.id, s.id);
@@ -678,19 +679,19 @@ export default function LeadExpandableTable({
         }
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 4, flexWrap: "nowrap", alignItems: "center" }}>
               {hasEmail && (
-                <span style={{ padding: "1px 5px", border: `1.5px solid ${color.ink}`, background: color.green, fontFamily: font.mono, fontWeight: 700, fontSize: 9 }}>
+                <span title="Has email" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.green, fontFamily: font.mono, fontWeight: 700, fontSize: 9, flexShrink: 0 }}>
                   EMAIL
                 </span>
               )}
               {hasMobile && (
-                <span style={{ padding: "1px 5px", border: `1.5px solid ${color.ink}`, background: color.yellow, fontFamily: font.mono, fontWeight: 700, fontSize: 9 }}>
+                <span title="Has mobile phone" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.yellow, fontFamily: font.mono, fontWeight: 700, fontSize: 9, flexShrink: 0 }}>
                   MOB
                 </span>
               )}
               {hasPhone && (
-                <span style={{ padding: "1px 5px", border: `1.5px solid ${color.ink}`, background: color.sand, fontFamily: font.mono, fontWeight: 700, fontSize: 9 }}>
+                <span title="Has phone" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.sand, fontFamily: font.mono, fontWeight: 700, fontSize: 9, flexShrink: 0 }}>
                   TEL
                 </span>
               )}
@@ -699,14 +700,18 @@ export default function LeadExpandableTable({
                   href={safeHref(lead.website!)}
                   target="_blank"
                   rel="noreferrer noopener"
+                  title={lead.website!}
                   onClick={(e) => e.stopPropagation()}
-                  style={{ padding: "1px 5px", border: `1.5px solid ${color.ink}`, background: color.white, color: textColor.blue, fontFamily: font.mono, fontWeight: 700, fontSize: 9, textDecoration: "none" }}
+                  style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.white, color: textColor.blue, fontFamily: font.mono, fontWeight: 700, fontSize: 9, textDecoration: "none", flexShrink: 0 }}
                 >
                   WEB
                 </a>
               )}
             </div>
-            <span style={{ fontFamily: font.body, fontSize: 11, color: color.ink60, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span
+              title={lead.email ? splitValues(lead.email)[0] : lead.phone ? splitValues(lead.phone)[0] : lead.website!}
+              style={{ fontFamily: font.body, fontSize: 11, color: color.ink60, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 210, display: "block" }}
+            >
               {lead.email ? splitValues(lead.email)[0] : lead.phone ? splitValues(lead.phone)[0] : displayHost(lead.website!)}
             </span>
           </div>
@@ -815,11 +820,12 @@ export default function LeadExpandableTable({
         }}
       >
         <p style={{ margin: 0, fontFamily: font.body, fontWeight: 600, fontSize: 12, color: color.ink60 }}>
-          {total === 0
-            ? "0 matching leads"
-            : `Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${total.toLocaleString()} leads`}
-          {expandedIds.size > 0 && ` · ${expandedIds.size} expanded`}
-          {leads.length > 0 && " · Double-click row to expand"}
+          {loading && leads.length === 0
+            ? "Loading leads…"
+            : total === 0
+              ? "0 matching leads"
+              : `Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${total.toLocaleString()} leads`}
+          {!loading && expandedIds.size > 0 && ` · ${expandedIds.size} expanded`}
         </p>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -963,8 +969,9 @@ export default function LeadExpandableTable({
               <thead style={{ position: "sticky", top: 0, zIndex: 4 }}>
                 <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}` }}>
                   <th
+                    scope="col"
                     style={{
-                      width: 40,
+                      width: 68,
                       padding: "10px 8px 10px 12px",
                       position: "sticky",
                       left: 0,
@@ -979,6 +986,8 @@ export default function LeadExpandableTable({
                     return (
                       <th
                         key={col.key}
+                        scope="col"
+                        aria-sort={isSorted ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
                         onClick={col.sortKey ? () => onSortChange(col.sortKey!) : undefined}
                         style={{
                           textAlign: "left",
@@ -996,7 +1005,7 @@ export default function LeadExpandableTable({
                           ...(col.key === "name"
                             ? {
                                 position: "sticky",
-                                left: 40,
+                                left: 68,
                                 background: color.sand,
                                 borderRight: `2px solid ${color.ink}`,
                                 zIndex: 5,
@@ -1040,7 +1049,7 @@ export default function LeadExpandableTable({
                   const isSelected = selectedIds.has(lead.id);
                   const isEven = i % 2 === 1;
                   const rowBg = isSelected
-                    ? "#eef3ff"
+                    ? "var(--row-selected)"
                     : isExpanded
                       ? color.bg
                       : isEven
@@ -1069,19 +1078,45 @@ export default function LeadExpandableTable({
                         }}
                       >
                         <td
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleSelect(lead.id);
-                          }}
                           style={{
-                            padding: "10px 8px 10px 12px",
+                            padding: "10px 6px 10px 12px",
                             position: "sticky",
                             left: 0,
                             background: rowBg,
                             zIndex: 2,
+                            whiteSpace: "nowrap",
                           }}
                         >
-                          <NeoCheckbox checked={isSelected} />
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            <span onClick={(e) => { e.stopPropagation(); onToggleSelect(lead.id); }}>
+                              <NeoCheckbox checked={isSelected} />
+                            </span>
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${lead.name || "lead"}`}
+                              title={isExpanded ? "Collapse row" : "Expand row"}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleExpand(lead.id);
+                              }}
+                              style={{
+                                width: 20,
+                                height: 20,
+                                display: "grid",
+                                placeItems: "center",
+                                border: `1.5px solid ${color.rule}`,
+                                background: isExpanded ? color.yellow : "transparent",
+                                color: color.ink,
+                                cursor: "pointer",
+                                padding: 0,
+                                fontSize: 10,
+                                lineHeight: 1,
+                              }}
+                            >
+                              {isExpanded ? "▾" : "▸"}
+                            </button>
+                          </div>
                         </td>
                         {activeColumns.map((col) => (
                           <td
@@ -1095,7 +1130,7 @@ export default function LeadExpandableTable({
                               ...(col.key === "name"
                                 ? {
                                     position: "sticky",
-                                    left: 40,
+                                    left: 68,
                                     background: rowBg,
                                     borderRight: `2px solid ${color.ink}`,
                                     zIndex: 2,
@@ -1141,7 +1176,7 @@ export default function LeadExpandableTable({
               const isExpanded = expandedIds.has(lead.id);
               const isSelected = selectedIds.has(lead.id);
               const cardBg = isSelected
-                ? "#eef3ff"
+                ? "var(--row-selected)"
                 : isExpanded
                   ? color.bg
                   : i % 2 === 1

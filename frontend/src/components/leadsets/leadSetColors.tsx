@@ -5,11 +5,11 @@ import { color, font, shadow, scrim } from "../../theme/neobrutalist";
 import type { LeadSetColor, MergeStats } from "../../types";
 
 export const LEAD_SET_COLOR_OPTIONS: { key: LeadSetColor; label: string; bg: string; fg: string }[] = [
-  { key: "yellow", label: "Yellow", bg: color.yellow, fg: color.ink },
-  { key: "blue", label: "Blue", bg: color.blue, fg: color.white },
-  { key: "green", label: "Green", bg: color.green, fg: color.ink },
-  { key: "pink", label: "Pink", bg: color.pink, fg: color.white },
-  { key: "purple", label: "Purple", bg: color.purple, fg: color.ink },
+  { key: "yellow", label: "Yellow", bg: color.yellow, fg: color.onAccent },
+  { key: "blue", label: "Blue", bg: color.blue, fg: color.onAccent },
+  { key: "green", label: "Green", bg: color.green, fg: color.onAccent },
+  { key: "pink", label: "Pink", bg: color.pink, fg: color.onAccent },
+  { key: "purple", label: "Purple", bg: color.purple, fg: color.onAccent },
   { key: "sand", label: "Sand", bg: color.sand, fg: color.ink },
 ];
 

@@ -1,4 +1,4 @@
-// Lead Sets page (/lead-sets and /lead-sets/:setId):
+// All Leads page (/lead-sets and /lead-sets/:setId):
 // Dedicated workspace to explore, filter, sort, expand, merge, split, tag, and
 // export leads across all scraping jobs inside deduplicated custom Lead Sets.
 
@@ -144,26 +144,6 @@ function buildLeadQueryParams(
     Object.entries(extras).forEach(([k, v]) => p.set(k, v));
   }
   return p;
-}
-
-function KpiChip({ label, value }: { label: string; value: string }) {
-  return (
-    <div
-      style={{
-        background: color.white,
-        border: `2px solid ${color.ink}`,
-        padding: "8px 12px",
-        minWidth: 96,
-      }}
-    >
-      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase", letterSpacing: "0.35px" }}>
-        {label}
-      </p>
-      <p style={{ margin: "2px 0 0", fontFamily: font.mono, fontWeight: 700, fontSize: 16, color: color.ink }}>
-        {value}
-      </p>
-    </div>
-  );
 }
 
 export default function LeadSets() {
@@ -446,7 +426,10 @@ export default function LeadSets() {
         }}
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontFamily: font.head, fontSize: 13, color: color.ink, letterSpacing: "0.3px" }}>
-          <LayersIcon sx={{ fontSize: 16 }} /> LEAD SETS ({sets.length})
+          <LayersIcon sx={{ fontSize: 16 }} /> LEAD SETS
+          <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.ink60 }}>
+            · {sets.length} custom{summary ? ` · ${summary.unassignedCount.toLocaleString()} unassigned` : ""}
+          </span>
         </span>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           {sets.length >= 2 && (
@@ -468,7 +451,7 @@ export default function LeadSets() {
       <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase", minWidth: 80 }}>
-            Explore
+            Views
           </span>
           {[
             { key: "all", label: "All Leads", count: summary?.allLeadsCount ?? 0, swatch: color.ink },
@@ -515,7 +498,7 @@ export default function LeadSets() {
           }}
         >
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase", minWidth: 80 }}>
-            Custom Sets
+            Custom Sets ({sets.length})
           </span>
           {sets.length === 0 ? (
             <p style={{ margin: 0, fontFamily: font.body, fontSize: 11.5, color: color.ink60 }}>
@@ -601,7 +584,7 @@ export default function LeadSets() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, width: "100%", minWidth: 0 }}>
-      {/* Top Section: Header, Sets Switcher, KPIs, Notices & Filters */}
+      {/* Top Section: Header, Sets Switcher, Notices & Filters */}
       <section style={{ display: "flex", flexDirection: "column", gap: 16, width: "100%", minWidth: 0 }}>
         {/* Header */}
         <div
@@ -683,31 +666,6 @@ export default function LeadSets() {
         {/* Lead Sets Switcher */}
         {setsPanel}
 
-        {/* KPI strip */}
-        {isCustomSet && detailQuery.data ? (
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <KpiChip label="Unique Leads" value={detailQuery.data.stats.total.toLocaleString()} />
-            <KpiChip label="With Email" value={detailQuery.data.stats.withEmail.toLocaleString()} />
-            <KpiChip label="With Phone" value={detailQuery.data.stats.withPhone.toLocaleString()} />
-            <KpiChip label="Decision Maker" value={detailQuery.data.stats.withDecisionMaker.toLocaleString()} />
-            <KpiChip label="Unclaimed" value={detailQuery.data.stats.unclaimed.toLocaleString()} />
-            <KpiChip
-              label="Avg Rating"
-              value={detailQuery.data.stats.avgRating != null ? `★ ${detailQuery.data.stats.avgRating.toFixed(1)}` : "—"}
-            />
-            <KpiChip label="Source Jobs" value={String(detailQuery.data.stats.jobBreakdown.length)} />
-          </div>
-        ) : (
-          summary && (
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <KpiChip label="Total Leads" value={summary.allLeadsCount.toLocaleString()} />
-              <KpiChip label="Unassigned" value={summary.unassignedCount.toLocaleString()} />
-              <KpiChip label="Lead Sets" value={String(summary.setsCount)} />
-              <KpiChip label="Jobs" value={String(summary.jobsCount)} />
-            </div>
-          )
-        )}
-
         {/* Notice banner */}
         {notice && (
           <div
@@ -733,8 +691,9 @@ export default function LeadSets() {
             <span>{notice.text}</span>
             <button
               type="button"
+              aria-label="Dismiss notification"
               onClick={() => setNotice(null)}
-              style={{ border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 0 }}
+              style={{ border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 2 }}
             >
               <CloseIcon sx={{ fontSize: 16 }} />
             </button>
@@ -748,7 +707,7 @@ export default function LeadSets() {
               ? leadsQuery.error.message
               : setsQuery.error instanceof ApiError
                 ? setsQuery.error.message
-                : "Could not load Lead Sets data from the API server."}
+                : "Could not load leads data from the API server."}
           </InlineWarning>
         )}
 
@@ -1298,7 +1257,7 @@ export default function LeadSets() {
         {/* Expandable Leads Table */}
         <LeadExpandableTable
           leads={leads}
-          loading={leadsQuery.isLoading}
+          loading={leadsQuery.isLoading || (leadsQuery.isFetching && leads.length === 0)}
           total={total}
           page={page}
           pageSize={pageSize}
