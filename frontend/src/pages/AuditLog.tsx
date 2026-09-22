@@ -68,56 +68,60 @@ function EventRow({ event, index }: { event: AuditEvent; index: number }) {
 
   return (
     <>
-      <div
+      <tr
         onClick={() => hasDiff && setExpanded((v) => !v)}
         className="neo-row-enter"
         style={{
-          display: "flex",
           height: 40,
           borderBottom: `3px solid ${color.rule}`,
-          alignItems: "center",
           cursor: hasDiff ? "pointer" : "default",
           ["--neo-delay" as string]: `${Math.min(index, 12) * 24}ms`,
         }}
       >
-        <div style={{ padding: "0 12px", width: 160, flexShrink: 0 }}>
-          <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>
-            {event.timestamp.slice(0, 19).replace("T", " ")}
-          </span>
-        </div>
-        <div style={{ padding: "0 12px", width: 190, flexShrink: 0, overflow: "hidden" }}>
-          <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block" }} title={event.actor ?? undefined}>
-            {event.actor ?? "—"}
-          </span>
-        </div>
-        <div style={{ padding: "0 12px", width: 220, flexShrink: 0, display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>{event.action}</span>
-          {hasDiff && (
-            <span style={{ fontFamily: font.body, fontSize: 10, color: color.ink60, transform: expanded ? "rotate(180deg)" : "none" }}>▾</span>
-          )}
-        </div>
-        <div style={{ padding: "0 12px", width: 220, flexShrink: 0, overflow: "hidden" }}>
-          <span
-            style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block" }}
-            title={event.target ?? undefined}
-          >
-            {event.target ?? "—"}
-          </span>
-        </div>
-        <div style={{ padding: "0 12px", width: 130, flexShrink: 0 }}>
-          <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>{event.ip ?? "—"}</span>
-        </div>
-        <div style={{ padding: "0 12px", width: 100, flexShrink: 0 }}>
-          <ResultChip success={event.success} />
-        </div>
-      </div>
-      {expanded && event.beforeAfter && (
-        <div style={{ background: color.sand, border: `3px solid ${color.rule}`, borderTop: "none", padding: 16 }}>
-          <div className="neo-responsive-row" style={{ background: color.white, display: "flex", gap: 16 }}>
-            <DiffColumn label="BEFORE" data={event.beforeAfter.before} />
-            <DiffColumn label="AFTER" data={event.beforeAfter.after} />
+        <td style={{ padding: "0 12px", fontFamily: font.mono, fontSize: 11, color: color.ink, whiteSpace: "nowrap" }}>
+          {event.timestamp.slice(0, 19).replace("T", " ")}
+        </td>
+        <td style={{ padding: "0 12px", maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }} title={event.actor ?? undefined}>
+          {event.actor ?? "—"}
+        </td>
+        <td style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span>{event.action}</span>
+            {hasDiff && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-label={`${expanded ? "Hide" : "Show"} diff for ${event.action}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExpanded((v) => !v);
+                }}
+                style={{ border: "none", background: "transparent", padding: 2, cursor: "pointer", fontFamily: font.body, fontSize: 10, color: color.ink60, transform: expanded ? "rotate(180deg)" : "none" }}
+              >
+                ▾
+              </button>
+            )}
           </div>
-        </div>
+        </td>
+        <td style={{ padding: "0 12px", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }} title={event.target ?? undefined}>
+          {event.target ?? "—"}
+        </td>
+        <td style={{ padding: "0 12px", fontFamily: font.mono, fontSize: 11, color: color.ink, whiteSpace: "nowrap" }}>
+          {event.ip ?? "—"}
+        </td>
+        <td style={{ padding: "0 12px" }}>
+          <ResultChip success={event.success} />
+        </td>
+      </tr>
+      {expanded && event.beforeAfter && (
+        <tr>
+          <td colSpan={6} style={{ background: color.sand, border: `3px solid ${color.rule}`, borderTop: "none", padding: 16 }}>
+            <div className="neo-responsive-row" style={{ background: color.white, display: "flex", gap: 16 }}>
+              <DiffColumn label="BEFORE" data={event.beforeAfter.before} />
+              <DiffColumn label="AFTER" data={event.beforeAfter.after} />
+            </div>
+          </td>
+        </tr>
       )}
     </>
   );
@@ -171,7 +175,7 @@ export default function AuditLog() {
 
   return (
     <div>
-      <div className="neo-responsive-header" style={{ display: "flex", alignItems: "flex-end", marginBottom: 24, gap: 16, maxWidth: 1126 }}>
+      <div className="neo-responsive-header" style={{ display: "flex", alignItems: "flex-end", marginBottom: 24, gap: 16 }}>
         <div>
           <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>AUDIT LOG</h1>
           <p style={{ margin: "4px 0 0", fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink60 }}>
@@ -182,7 +186,7 @@ export default function AuditLog() {
         <NeoButton variant="ghost" onClick={handleExport}>Export to CSV</NeoButton>
       </div>
 
-      <div className="neo-responsive-row" style={{ display: "flex", gap: 12, alignItems: "flex-end", marginBottom: 20, maxWidth: 1126 }}>
+      <div className="neo-responsive-row" style={{ display: "flex", gap: 12, alignItems: "flex-end", marginBottom: 20 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, width: 200 }}>
           <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
             Actor
@@ -240,7 +244,7 @@ export default function AuditLog() {
         </div>
       </div>
 
-      {eventsQuery.isLoading && <div style={{ maxWidth: 1020 }}><SkeletonTable rows={5} columns={6} /></div>}
+      {eventsQuery.isLoading && <div><SkeletonTable rows={5} columns={6} /></div>}
 
       {eventsQuery.isError && (
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "48px 0" }}>
@@ -274,17 +278,23 @@ export default function AuditLog() {
 
       {eventsQuery.isSuccess && events.length > 0 && (
         <>
-          <div className="neo-responsive-table" style={{ background: color.white, border: `3px solid ${color.ink}`, maxWidth: 1020, overflowX: "auto" }}>
-            <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
-              {[["TIMESTAMP", 160], ["ACTOR", 190], ["ACTION", 220], ["TARGET", 220], ["IP", 130], ["RESULT", 100]].map(([h, w]) => (
-                <div key={h as string} style={{ display: "flex", alignItems: "center", padding: "0 12px", width: w as number, flexShrink: 0 }}>
-                  <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>{h}</span>
-                </div>
-              ))}
-            </div>
-            {events.map((event, i) => (
-              <EventRow key={event.id} event={event} index={i} />
-            ))}
+          <div className="neo-responsive-table" style={{ background: color.white, border: `3px solid ${color.ink}`, overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
+              <thead>
+                <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
+                  {[["TIMESTAMP", 160], ["ACTOR", 190], ["ACTION", 220], ["TARGET", 220], ["IP", 130], ["RESULT", 100]].map(([h, w]) => (
+                    <th key={h as string} scope="col" style={{ textAlign: "left", padding: "0 12px", minWidth: w as number, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink, whiteSpace: "nowrap" }}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((event, i) => (
+                  <EventRow key={event.id} event={event} index={i} />
+                ))}
+              </tbody>
+            </table>
           </div>
 
           <div className="neo-responsive-cards">

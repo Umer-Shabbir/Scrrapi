@@ -10,6 +10,7 @@
 // pretending an email went out.
 
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import NeoButton from "../components/neo/NeoButton";
 import NeoRadio from "../components/neo/NeoRadio";
@@ -67,29 +68,31 @@ function RoleMatrixPanel({ rows }: { rows: TeamResponse["roleMatrix"] }) {
       <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", color: color.ink }}>
         ROLE MATRIX
       </p>
-      <div style={{ minWidth: 600 }}>
-        <div style={{ display: "flex", background: color.sand, border: `3px solid ${color.ink}`, height: 32 }}>
-          {["CAPABILITY", "OWNER", "OPERATOR", "VIEWER"].map((h, i) => (
-            <div key={h} style={{ display: "flex", alignItems: "center", padding: "0 12px", width: i === 0 ? 300 : 100, flex: i === 0 ? 1 : undefined }}>
-              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>{h}</span>
-            </div>
-          ))}
-        </div>
-        {rows.map((row) => (
-          <div key={row.capability} style={{ display: "flex", height: 34, border: `3px solid ${color.rule}`, alignItems: "center" }}>
-            <div style={{ padding: "0 12px", width: 300, flex: 1 }}>
-              <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>{row.capability}</span>
-            </div>
-            {([row.owner, row.operator, row.viewer] as const).map((flag, i) => (
-              <div key={i} style={{ padding: "0 12px", width: 100 }}>
-                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: flag ? textColor.green : color.ink60 }}>
-                  {flag ? "✓" : "—"}
-                </span>
-              </div>
+      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 600 }}>
+        <thead>
+          <tr style={{ background: color.sand, border: `3px solid ${color.ink}`, height: 32 }}>
+            {["CAPABILITY", "OWNER", "OPERATOR", "VIEWER"].map((h, i) => (
+              <th key={h} scope="col" style={{ textAlign: "left", padding: "0 12px", width: i === 0 ? undefined : 100, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>
+                {h}
+              </th>
             ))}
-          </div>
-        ))}
-      </div>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.capability} style={{ height: 34, border: `3px solid ${color.rule}` }}>
+              <td style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>
+                {row.capability}
+              </td>
+              {([row.owner, row.operator, row.viewer] as const).map((flag, i) => (
+                <td key={i} style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 700, fontSize: 13, color: flag ? textColor.green : color.ink60 }}>
+                  {flag ? "✓" : "—"}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -116,64 +119,64 @@ function MemberTable({
   return (
     <>
       <div className="neo-responsive-table" style={{ background: color.white, border: `3px solid ${color.ink}`, maxWidth: 1126, overflowX: "auto" }}>
-        <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
-          {[["EMAIL", 280], ["ROLE", 130], ["LAST SEEN", 150], ["STATUS", 110], ["ACTIONS", 0]].map(([h, w]) => (
-            <div key={h as string} style={{ display: "flex", alignItems: "center", padding: "0 12px", width: (w as number) || undefined, flex: w ? undefined : 1 }}>
-              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>{h}</span>
-            </div>
-          ))}
-        </div>
-        {members.map((m, i) => {
-          const isSelf = m.id === currentUserId;
-          const disabled = m.status === "disabled";
-          return (
-            <div
-              key={m.id}
-              className="neo-row-enter"
-              style={{ display: "flex", borderBottom: `3px solid ${color.rule}`, height: 40, alignItems: "center", opacity: disabled ? 0.6 : 1, ["--neo-delay" as string]: `${Math.min(i, 12) * 24}ms` }}
-            >
-              <div style={{ padding: "0 12px", width: 280 }}>
-                <span style={{ fontFamily: font.mono, fontSize: 11.5, color: color.ink }}>{m.email}</span>
-              </div>
-              <div style={{ padding: "0 12px", width: 130 }}>
-                <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink }}>{ROLE_LABEL[m.role]}</span>
-              </div>
-              <div style={{ padding: "0 12px", width: 150 }}>
-                <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink }}>{lastSeenLabel(m)}</span>
-              </div>
-              <div style={{ padding: "0 12px", width: 110 }}>
-                <MemberStatusChip status={m.status} />
-              </div>
-              <div style={{ padding: "0 12px", flex: 1, display: "flex", gap: 8, alignItems: "center" }}>
-                {isOwner && !isSelf ? (
-                  <>
-                    <button type="button" onClick={() => onChangeRole(m)} disabled={pendingId === m.id} style={linkBtnStyle}>
-                      CHANGE ROLE
-                    </button>
-                    <span style={{ color: color.ink60 }}>·</span>
-                    {disabled ? (
-                      <button type="button" onClick={() => onEnable(m)} disabled={pendingId === m.id} style={linkBtnStyle}>
-                        ENABLE
-                      </button>
-                    ) : (
-                      <button type="button" onClick={() => onDisable(m)} disabled={pendingId === m.id} style={linkBtnStyle}>
-                        DISABLE
-                      </button>
-                    )}
-                    <span style={{ color: color.ink60 }}>·</span>
-                    <button type="button" onClick={() => onRemove(m)} disabled={pendingId === m.id} style={{ ...linkBtnStyle, color: textColor.pink }}>
-                      REMOVE
-                    </button>
-                  </>
-                ) : (
-                  <span style={{ fontFamily: font.body, fontSize: 11, color: color.ink60 }}>
-                    {isSelf ? "This is you" : "—"}
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-        })}
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
+          <thead>
+            <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
+              {[["EMAIL", 280], ["ROLE", 130], ["LAST SEEN", 150], ["STATUS", 110], ["ACTIONS", 0]].map(([h, w]) => (
+                <th key={h as string} scope="col" style={{ textAlign: "left", padding: "0 12px", minWidth: (w as number) || undefined, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink, whiteSpace: "nowrap" }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((m, i) => {
+              const isSelf = m.id === currentUserId;
+              const disabled = m.status === "disabled";
+              return (
+                <tr
+                  key={m.id}
+                  className="neo-row-enter"
+                  style={{ borderBottom: `3px solid ${color.rule}`, height: 40, opacity: disabled ? 0.6 : 1, ["--neo-delay" as string]: `${Math.min(i, 12) * 24}ms` }}
+                >
+                  <td style={{ padding: "0 12px", fontFamily: font.mono, fontSize: 11.5, color: color.ink, overflowWrap: "anywhere" }}>{m.email}</td>
+                  <td style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink }}>{ROLE_LABEL[m.role]}</td>
+                  <td style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink, whiteSpace: "nowrap" }}>{lastSeenLabel(m)}</td>
+                  <td style={{ padding: "0 12px" }}><MemberStatusChip status={m.status} /></td>
+                  <td style={{ padding: "0 12px", whiteSpace: "nowrap" }}>
+                    <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                      {isOwner && !isSelf ? (
+                        <>
+                          <button type="button" aria-label={`Change role for ${m.email}`} onClick={() => onChangeRole(m)} disabled={pendingId === m.id} style={linkBtnStyle}>
+                            CHANGE ROLE
+                          </button>
+                          <span style={{ color: color.ink60 }}>·</span>
+                          {disabled ? (
+                            <button type="button" aria-label={`Enable ${m.email}`} onClick={() => onEnable(m)} disabled={pendingId === m.id} style={linkBtnStyle}>
+                              ENABLE
+                            </button>
+                          ) : (
+                            <button type="button" aria-label={`Disable ${m.email}`} onClick={() => onDisable(m)} disabled={pendingId === m.id} style={linkBtnStyle}>
+                              DISABLE
+                            </button>
+                          )}
+                          <span style={{ color: color.ink60 }}>·</span>
+                          <button type="button" aria-label={`Remove ${m.email}`} onClick={() => onRemove(m)} disabled={pendingId === m.id} style={{ ...linkBtnStyle, color: textColor.pink }}>
+                            REMOVE
+                          </button>
+                        </>
+                      ) : (
+                        <span style={{ fontFamily: font.body, fontSize: 11, color: color.ink60 }}>
+                          {isSelf ? "This is you" : "—"}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
 
       <div className="neo-responsive-cards">
@@ -262,13 +265,13 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
   const cliSnippet = `mapscrape team invite --email ${email || "colleague@company.com"} --role ${role}`;
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
+    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
       <div style={{ background: color.white, width: 450, height: "100%", boxShadow: shadow.lg, display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, color: color.white, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>
             Invite member
           </span>
-          <button type="button" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
+          <button type="button" aria-label="Close drawer" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 18, overflowY: "auto", flex: 1 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -344,11 +347,11 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
 
 function InvitedRevealModal({ result, onClose }: { result: InviteMemberResponse; onClose: () => void }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", display: "grid", placeItems: "center", zIndex: 1100 }}>
+    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1100 }}>
       <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 460, display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.green, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>Member invited</span>
-          <button type="button" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink60 }}>
@@ -405,6 +408,7 @@ export default function Team() {
   });
 
   const isOwner = user?.role === "owner";
+  const seatsOverLimit = teamQuery.data ? teamQuery.data.seats.used > teamQuery.data.seats.total : false;
   const seatsFull = teamQuery.data ? teamQuery.data.seats.used >= teamQuery.data.seats.total : false;
 
   function handleChangeRole(m: TeamMember) {
@@ -428,8 +432,9 @@ export default function Team() {
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
             <div style={{ display: "flex", gap: 8, fontFamily: font.body, fontWeight: 700, fontSize: 11 }}>
               <span style={{ color: color.ink, letterSpacing: "0.22px" }}>SEATS</span>
-              <span style={{ color: seatsFull ? color.pink : color.green, fontWeight: 400, fontSize: 12 }}>
-                {teamQuery.data.seats.used} / {teamQuery.data.seats.total} used
+              <span style={{ color: seatsFull ? textColor.pink : textColor.green, fontWeight: 700, fontSize: 12 }}>
+                {teamQuery.data.seats.used.toLocaleString()} / {teamQuery.data.seats.total.toLocaleString()} used
+                {seatsOverLimit ? " (over limit)" : ""}
               </span>
             </div>
             <div style={{ width: 220, height: 16, border: `3px solid ${color.ink}`, background: color.sand, overflow: "hidden" }}>
@@ -446,13 +451,23 @@ export default function Team() {
       </div>
 
       {isOwner && (
-        <div style={{ marginBottom: 24 }}>
-          <NeoButton variant="primary" onClick={() => setInviteOpen(true)} disabled={seatsFull}>
+        <div style={{ marginBottom: 24, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+          <NeoButton
+            variant="primary"
+            onClick={() => setInviteOpen(true)}
+            disabled={seatsFull}
+            aria-describedby={seatsFull ? "team-seats-full-reason" : undefined}
+          >
             Invite member
           </NeoButton>
           {seatsFull && (
-            <span style={{ marginLeft: 12, fontFamily: font.body, fontSize: 12.5, color: textColor.pink }}>
-              Seats are full — remove a member or upgrade your license to invite more.
+            <span id="team-seats-full-reason" style={{ fontFamily: font.body, fontSize: 12.5, color: textColor.pink }}>
+              {seatsOverLimit
+                ? "Seat limit exceeded — remove a member or upgrade your license to invite more."
+                : "Seats are full — remove a member or upgrade your license to invite more."}{" "}
+              <Link to="/account" style={{ color: textColor.blue, fontWeight: 700, textDecoration: "underline" }}>
+                Manage license &amp; plan →
+              </Link>
             </span>
           )}
         </div>

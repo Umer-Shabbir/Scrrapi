@@ -216,68 +216,70 @@ function ProxyRow({ proxy, onChanged, rowIndex }: { proxy: ProxyRecord; onChange
     onSuccess: onChanged,
   });
 
-  const cellStyle: React.CSSProperties = { padding: "0 12px", height: 40, display: "flex", alignItems: "center", opacity: isRetired ? 0.55 : 1 };
+  const cellStyle: React.CSSProperties = { padding: "0 12px", height: 40, verticalAlign: "middle", opacity: isRetired ? 0.55 : 1 };
 
   return (
-    <div
+    <tr
       className="neo-row-enter"
-      style={{ display: "flex", borderBottom: `3px solid ${color.rule}`, ["--neo-delay" as string]: `${Math.min(rowIndex, 12) * 24}ms` }}
+      style={{ borderBottom: `3px solid ${color.rule}`, ["--neo-delay" as string]: `${Math.min(rowIndex, 12) * 24}ms` }}
     >
-      <div style={{ ...cellStyle, minWidth: 150 }}>
+      <td style={{ ...cellStyle, minWidth: 150 }}>
         <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.host}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 80 }}>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 80 }}>
         <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.port}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 90 }}>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 90 }}>
         <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink, textTransform: "uppercase" }}>{proxy.protocol}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 90 }}>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 90 }}>
         <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink }}>{proxy.country ?? "—"}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 110, opacity: 1 }}>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 110, opacity: 1 }}>
         <StatusChip status={proxy.status} />
-      </div>
-      <div style={{ ...cellStyle, minWidth: 80 }}>
-        <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.totalUses}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 80 }}>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 80 }}>
+        <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.totalUses.toLocaleString()}</span>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 80 }}>
         <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.successRate != null ? `${proxy.successRate}%` : "—"}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 90 }}>
-        <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.avgLatencyMs != null ? `${proxy.avgLatencyMs}ms` : "—"}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 80 }}>
-        <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.blockCount}</span>
-      </div>
-      <div style={{ ...cellStyle, minWidth: 100 }}>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 90 }}>
+        <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.avgLatencyMs != null ? `${proxy.avgLatencyMs.toLocaleString()}ms` : "—"}</span>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 80 }}>
+        <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{proxy.blockCount.toLocaleString()}</span>
+      </td>
+      <td style={{ ...cellStyle, minWidth: 100, whiteSpace: "nowrap" }}>
         <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink }}>
           {proxy.lastUsedAt ? new Date(proxy.lastUsedAt).toLocaleString() : "never"}
         </span>
-      </div>
-      <div style={{ padding: "0 12px", height: 40, display: "flex", alignItems: "center", gap: 8, flex: 1, flexWrap: "wrap" }}>
-        <button type="button" onClick={() => test.mutate()} disabled={isRetired || test.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
-          TEST
-        </button>
-        <span style={{ color: color.ink60 }}>·</span>
-        <button type="button" onClick={() => disable.mutate()} disabled={isRetired || disable.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
-          DISABLE
-        </button>
-        <span style={{ color: color.ink60 }}>·</span>
-        <button type="button" onClick={() => drain.mutate()} disabled={isRetired || drain.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
-          DRAIN
-        </button>
-        <span style={{ color: color.ink60 }}>·</span>
-        <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>
-          DELETE
-        </button>
-        {testResult && (
-          <span style={{ fontFamily: font.mono, fontSize: 10.5, color: testResult.ok ? color.green : color.pink }}>
-            {testResult.ok ? `✓ ${testResult.latencyMs}ms` : `✕ ${testResult.detail}`}
-          </span>
-        )}
-      </div>
-    </div>
+      </td>
+      <td style={{ padding: "0 12px", height: 40, verticalAlign: "middle", whiteSpace: "nowrap" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <button type="button" aria-label={`Test proxy ${proxy.host}:${proxy.port}`} onClick={() => test.mutate()} disabled={isRetired || test.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
+            TEST
+          </button>
+          <span style={{ color: color.ink60 }}>·</span>
+          <button type="button" aria-label={`Disable proxy ${proxy.host}:${proxy.port}`} onClick={() => disable.mutate()} disabled={isRetired || disable.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
+            DISABLE
+          </button>
+          <span style={{ color: color.ink60 }}>·</span>
+          <button type="button" aria-label={`Drain proxy ${proxy.host}:${proxy.port}`} onClick={() => drain.mutate()} disabled={isRetired || drain.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
+            DRAIN
+          </button>
+          <span style={{ color: color.ink60 }}>·</span>
+          <button type="button" aria-label={`Delete proxy ${proxy.host}:${proxy.port}`} onClick={() => remove.mutate()} disabled={remove.isPending} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>
+            DELETE
+          </button>
+          {testResult && (
+            <span style={{ fontFamily: font.mono, fontSize: 10.5, color: testResult.ok ? textColor.green : textColor.pink }}>
+              {testResult.ok ? `✓ ${testResult.latencyMs}ms` : `✕ ${testResult.detail}`}
+            </span>
+          )}
+        </div>
+      </td>
+    </tr>
   );
 }
 
@@ -341,17 +343,23 @@ export default function Proxies() {
         </div>
       )}
 
-      {stats && (
-        <div className="neo-responsive-stats" style={{ display: "flex", gap: 16, marginBottom: 24, flexWrap: "wrap" }}>
-          <StatTile label="Healthy" value={String(stats.healthy)} fill={color.green} />
-          <StatTile label="Cooling" value={String(stats.cooling)} fill={color.yellow} />
-          <StatTile label="Retired" value={String(stats.retired)} fill={color.sand} />
-          <StatTile label="Avg latency" value={stats.avgLatencyMs != null ? `${stats.avgLatencyMs}ms` : "—"} fill={color.purple} />
+      {stats && stats.total > 0 && (
+        <div className="neo-responsive-stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 16, marginBottom: 24 }}>
+          <StatTile label="Healthy" value={stats.healthy.toLocaleString()} fill={color.green} />
+          <StatTile label="Cooling" value={stats.cooling.toLocaleString()} fill={color.yellow} />
+          <StatTile label="Retired" value={stats.retired.toLocaleString()} fill={color.sand} />
+          <StatTile label="Avg latency" value={stats.avgLatencyMs != null ? `${stats.avgLatencyMs.toLocaleString()}ms` : "—"} fill={color.purple} />
           <StatTile
             label="Block rate"
             value={stats.blockRatePct != null ? `${stats.blockRatePct}%` : "—"}
             fill={color.pink}
           />
+        </div>
+      )}
+
+      {stats && stats.total === 0 && (
+        <div style={{ background: color.sand, border: `2px solid ${color.ink}`, padding: "10px 14px", marginBottom: 20, fontFamily: font.body, fontSize: 12.5, color: color.ink }}>
+          <strong>Direct mode:</strong> 0 proxies configured — pool health metrics appear once you add proxies below.
         </div>
       )}
 
@@ -396,16 +404,22 @@ export default function Proxies() {
       {listQuery.data && proxies.length > 0 && (
         <>
           <div className="neo-responsive-table" style={{ border: `3px solid ${color.ink}`, background: color.white, width: "100%", maxWidth: 1300, overflowX: "auto" }}>
-            <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}` }}>
-              {PROXY_TABLE_COLUMNS.map((col) => (
-                <div key={col.label} style={{ padding: "0 12px", height: 36, display: "flex", alignItems: "center", minWidth: col.width, flex: col.flex ? 1 : undefined }}>
-                  <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.315px", color: color.ink }}>{col.label}</span>
-                </div>
-              ))}
-            </div>
-            {proxies.map((proxy, i) => (
-              <ProxyRow key={proxy.id} proxy={proxy} onChanged={refresh} rowIndex={i} />
-            ))}
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
+              <thead>
+                <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}` }}>
+                  {PROXY_TABLE_COLUMNS.map((col) => (
+                    <th key={col.label} scope="col" style={{ textAlign: "left", padding: "0 12px", height: 36, minWidth: col.width, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.315px", color: color.ink, whiteSpace: "nowrap" }}>
+                      {col.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {proxies.map((proxy, i) => (
+                  <ProxyRow key={proxy.id} proxy={proxy} onChanged={refresh} rowIndex={i} />
+                ))}
+              </tbody>
+            </table>
           </div>
 
           <div className="neo-responsive-cards">

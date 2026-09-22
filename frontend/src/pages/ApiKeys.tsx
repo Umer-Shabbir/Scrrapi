@@ -101,65 +101,54 @@ function KeysTable({
   return (
     <>
       <div className="neo-responsive-table" style={{ background: color.white, border: `3px solid ${color.ink}`, maxWidth: 1126, overflowX: "auto" }}>
-        <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
-          {columns.map(([h, w]) => (
-            <div key={h} style={{ display: "flex", alignItems: "center", padding: "0 10px", width: w, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.2px", color: color.ink }}>
-                {h}
-              </span>
-            </div>
-          ))}
-        </div>
-        {keys.map((k, i) => (
-          <div
-            key={k.id}
-            className="neo-row-enter"
-            style={{ display: "flex", minHeight: 44, borderBottom: `3px solid ${color.rule}`, alignItems: "center", ["--neo-delay" as string]: `${Math.min(i, 12) * 24}ms` }}
-          >
-            <div style={{ padding: "10px", width: 160, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>{k.label}</span>
-            </div>
-            <div style={{ padding: "10px", width: 120, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>{k.prefix}</span>
-            </div>
-            <div style={{ padding: "10px", width: 220, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>
-                {k.scopes.map((s) => SCOPE_LABEL[s]).join(" · ") || "—"}
-              </span>
-            </div>
-            <div style={{ padding: "10px", width: 110, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>{formatDate(k.createdAt)}</span>
-            </div>
-            <div style={{ padding: "10px", width: 110, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>{lastUsedLabel(k.lastUsedAt)}</span>
-            </div>
-            <div style={{ padding: "10px", width: 110, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>{formatDate(k.expiresAt)}</span>
-            </div>
-            <div style={{ padding: "10px", width: 140, flexShrink: 0 }}>
-              <Sparkline daily={k.usageDaily} />
-            </div>
-            <div style={{ padding: "10px", width: 156, flexShrink: 0 }}>
-              <button
-                type="button"
-                onClick={() => onRevoke(k)}
-                disabled={pendingId === k.id}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  cursor: pendingId === k.id ? "default" : "pointer",
-                  padding: 0,
-                  fontFamily: font.body,
-                  fontWeight: 500,
-                  fontSize: 12,
-                  color: textColor.pink,
-                }}
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 960 }}>
+          <thead>
+            <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
+              {columns.map(([h, w]) => (
+                <th key={h} scope="col" style={{ textAlign: "left", padding: "0 10px", minWidth: w, fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.2px", color: color.ink, whiteSpace: "nowrap" }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {keys.map((k, i) => (
+              <tr
+                key={k.id}
+                className="neo-row-enter"
+                style={{ minHeight: 44, borderBottom: `3px solid ${color.rule}`, ["--neo-delay" as string]: `${Math.min(i, 12) * 24}ms` }}
               >
-                REVOKE
-              </button>
-            </div>
-          </div>
-        ))}
+                <td style={{ padding: "10px", fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>{k.label}</td>
+                <td style={{ padding: "10px", fontFamily: font.mono, fontSize: 11, color: color.ink }}>{k.prefix}</td>
+                <td style={{ padding: "10px", fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink }}>{k.scopes.map((s) => SCOPE_LABEL[s]).join(" · ") || "—"}</td>
+                <td style={{ padding: "10px", fontFamily: font.mono, fontSize: 11, color: color.ink }}>{formatDate(k.createdAt)}</td>
+                <td style={{ padding: "10px", fontFamily: font.mono, fontSize: 11, color: color.ink }}>{lastUsedLabel(k.lastUsedAt)}</td>
+                <td style={{ padding: "10px", fontFamily: font.mono, fontSize: 11, color: color.ink }}>{formatDate(k.expiresAt)}</td>
+                <td style={{ padding: "10px" }}><Sparkline daily={k.usageDaily} /></td>
+                <td style={{ padding: "10px" }}>
+                  <button
+                    type="button"
+                    aria-label={`Revoke API key ${k.label}`}
+                    onClick={() => onRevoke(k)}
+                    disabled={pendingId === k.id}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      cursor: pendingId === k.id ? "default" : "pointer",
+                      padding: 0,
+                      fontFamily: font.body,
+                      fontWeight: 500,
+                      fontSize: 12,
+                      color: textColor.pink,
+                    }}
+                  >
+                    REVOKE
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <div className="neo-responsive-cards">
@@ -241,13 +230,13 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", display: "grid", placeItems: "center", zIndex: 1000 }}>
-      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "10px 10px 0px 0px #111", width: 640, display: "flex", flexDirection: "column" }}>
+    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
+      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `10px 10px 0px 0px ${color.ink}`, width: 640, display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>
             {result ? "Key created" : "Create key"}
           </span>
-          <button type="button" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
         </div>
 
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -363,17 +352,18 @@ export default function ApiKeys() {
 
   return (
     <div>
-      <div style={{ marginBottom: 24 }}>
-        <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>API KEYS</h1>
-        <p style={{ margin: "4px 0 0", fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink60 }}>
-          Programmatic access to jobs, results and exports.
-        </p>
-      </div>
-
-      <div style={{ marginBottom: 24 }}>
-        <NeoButton variant="primary" onClick={() => setCreateOpen(true)} disabled={keysQuery.isError}>
-          Create key
-        </NeoButton>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap", marginBottom: 24 }}>
+        <div>
+          <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>API KEYS</h1>
+          <p style={{ margin: "4px 0 0", fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink60, maxWidth: "65ch" }}>
+            Inbound tokens for external scripts calling MAPSCRAPE jobs, results and exports.
+          </p>
+        </div>
+        {keysQuery.isSuccess && keys.length > 0 && (
+          <NeoButton variant="primary" onClick={() => setCreateOpen(true)}>
+            Create key
+          </NeoButton>
+        )}
       </div>
 
       {keysQuery.isLoading && <div style={{ maxWidth: 1126 }}><SkeletonTable rows={4} columns={8} /></div>}
