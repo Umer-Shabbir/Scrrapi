@@ -7,6 +7,7 @@
 // with none at all while 500 and Login both have one; user confirmed
 // matching 500/Login's treatment rather than 1:1 mirroring 404's bare canvas.
 
+import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import NeoButton from "../components/neo/NeoButton";
 import { color, font, shadow } from "../theme/neobrutalist";
@@ -25,6 +26,10 @@ function BrandMark() {
 export default function NotFound() {
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    document.title = "Page Not Found — MAPSCRAPE";
+  }, []);
 
   return (
     <div style={{ minHeight: "100vh", background: color.bg, display: "grid", placeItems: "center" }}>

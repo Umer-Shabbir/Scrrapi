@@ -159,11 +159,11 @@ function NewScheduleDrawer({ templates, onClose, onCreated }: { templates: JobTe
   });
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
-      <div className="neo-responsive-fill" style={{ width: 480, background: color.white, borderLeft: `3px solid ${color.ink}`, boxShadow: "-10px 0px 0px 0px #111", height: "100%", display: "flex", flexDirection: "column" }}>
+    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
+      <div className="neo-responsive-fill" style={{ width: 480, background: color.white, borderLeft: `3px solid ${color.ink}`, boxShadow: `-10px 0px 0px 0px ${color.ink}`, height: "100%", display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>NEW SCHEDULE</span>
-          <button type="button" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
+          <button type="button" aria-label="Close drawer" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
         </div>
         <div style={{ flex: 1, overflowY: "auto", padding: 24, boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 20 }}>
         <div>
@@ -342,16 +342,18 @@ export default function Schedules() {
 
   return (
     <div>
-      <div className="neo-responsive-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+        <div className="neo-responsive-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
         <div>
           <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>SCHEDULES</h1>
-          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13, color: color.ink60, maxWidth: 720 }}>
-            Recurring jobs. Attach a template to a cadence and MapScrape runs it automatically.
+          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13, color: color.ink60, maxWidth: "65ch" }}>
+            Recurring jobs. Attach a job template to a cadence and MapScrape runs it automatically.
           </p>
         </div>
-        <NeoButton variant="primary" onClick={() => setDrawerOpen(true)}>
-          + New schedule
-        </NeoButton>
+        {schedulesQuery.data && schedulesQuery.data.length > 0 && (
+          <NeoButton variant="primary" onClick={() => setDrawerOpen(true)}>
+            + New schedule
+          </NeoButton>
+        )}
       </div>
 
       {schedulesQuery.isLoading && (
@@ -387,12 +389,12 @@ export default function Schedules() {
               horizontally as a fallback above 768 rather than clipping),
               mobile gets a stacked card per schedule instead of a squeezed
               8-column table. */}
-          <div className="neo-responsive-table" style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px #111", overflowX: "auto" }}>
+          <div className="neo-responsive-table" style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}`, overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
               <thead>
                 <tr style={{ background: color.sand }}>
                   {["NAME", "TEMPLATE", "CADENCE", "NEXT RUN", "LAST RUN", "RESULT", "ENABLED", ""].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>{h}</th>
+                    <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>{h}</th>
                   ))}
                 </tr>
               </thead>

@@ -76,7 +76,7 @@ export function Stepper({ current }: { current: StepIndex }) {
                   placeItems: "center",
                   border: `3px solid ${color.ink}`,
                   background: state === "done" ? color.green : state === "current" ? color.yellow : color.sand,
-                  boxShadow: state === "current" ? "3px 3px 0px 0px #111" : "none",
+                  boxShadow: state === "current" ? `3px 3px 0px 0px ${color.ink}` : "none",
                   fontFamily: font.body,
                   fontWeight: 700,
                   fontSize: 12,
@@ -155,7 +155,7 @@ export function BlockingBanner({
       style={{
         background: color.white,
         border: `3px solid ${color.ink}`,
-        boxShadow: "4px 4px 0px 0px #111",
+        boxShadow: `4px 4px 0px 0px ${color.ink}`,
         display: "flex",
         width: "100%",
         boxSizing: "border-box",

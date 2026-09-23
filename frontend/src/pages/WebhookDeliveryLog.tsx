@@ -244,7 +244,7 @@ export default function WebhookDeliveryLog() {
               <thead>
                 <tr style={{ background: color.sand }}>
                   {["TIMESTAMP", "EVENT", "STATUS", "ATTEMPT", "DURATION", "ACTIONS"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.315px", color: color.ink }}>
+                    <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.315px", color: color.ink }}>
                       {h}
                     </th>
                   ))}

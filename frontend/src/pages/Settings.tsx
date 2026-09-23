@@ -338,11 +338,11 @@ function PurgeResultsModal({ onCancel, onConfirm, pending }: { onCancel: () => v
   const [typed, setTyped] = useState("");
   const confirmed = typed.trim().toUpperCase() === "PURGE";
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", display: "grid", placeItems: "center", zIndex: 1000 }}>
+    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
       <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 440 }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>Purge all results</span>
-          <button type="button" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink }}>
@@ -372,11 +372,11 @@ function ResetSettingsModal({ onCancel, onConfirm, pending }: { onCancel: () => 
   const [typed, setTyped] = useState("");
   const confirmed = typed.trim().toUpperCase() === "RESET";
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", display: "grid", placeItems: "center", zIndex: 1000 }}>
+    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
       <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 440 }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>Reset settings</span>
-          <button type="button" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink }}>

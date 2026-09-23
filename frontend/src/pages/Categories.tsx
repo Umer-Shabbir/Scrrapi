@@ -53,7 +53,7 @@ function Card({ title, action, children }: { title: string; action?: React.React
       style={{
         background: color.white,
         border: `3px solid ${color.ink}`,
-        boxShadow: "6px 6px 0px 0px #111",
+        boxShadow: `6px 6px 0px 0px ${color.ink}`,
         padding: 24,
         display: "flex",
         flexDirection: "column",

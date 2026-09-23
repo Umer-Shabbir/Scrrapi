@@ -18,15 +18,15 @@ interface LocationState {
   from?: string;
 }
 
-const ink = "#111111";
-const white = "#ffffff";
-const ink60 = "#6b6b63";
-const blue = "#4d7fff";
-const pink = "#ff5c8a";
-const sand = "#f2eedd";
-const rule = "#e4dcc4";
-const yellow = "#ffd23f";
-const bg = "#fff9ec";
+const ink = "var(--ink)";
+const white = "var(--white)";
+const ink60 = "var(--ink-60)";
+const blue = "var(--blue)";
+const pink = "var(--pink)";
+const sand = "var(--sand)";
+const rule = "var(--rule)";
+const yellow = "var(--yellow)";
+const bg = "var(--bg)";
 
 const fontBody = "'Space Grotesk', sans-serif";
 const fontHead = "'Archivo Black', sans-serif";

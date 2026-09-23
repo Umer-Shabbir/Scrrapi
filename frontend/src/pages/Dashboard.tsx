@@ -115,7 +115,7 @@ function StatRow({ stats, proxyStats }: { stats: JobStats; proxyStats?: ProxySta
     },
   ];
   return (
-    <div className="neo-responsive-stats" style={{ display: "flex", gap: 16, width: "100%", marginBottom: 24 }}>
+    <div className="neo-responsive-stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 16, width: "100%", marginBottom: 24 }}>
       {tiles.map((tile, i) => (
         <StatTile key={tile.label} {...tile} fill={TILE_FILLS[i]} />
       ))}
@@ -404,6 +404,7 @@ function RecentJobsTable({ jobs }: { jobs: Job[] }) {
               {TABLE_HEADERS.map((h) => (
                 <th
                   key={h}
+                  scope="col"
                   style={{
                     textAlign: h === "LEADS" || h === "ACTIONS" ? "right" : "left",
                     padding: "0 12px",
@@ -447,7 +448,7 @@ function RecentJobsTable({ jobs }: { jobs: Job[] }) {
                   {timeAgo(job.createdAt)}
                 </td>
                 <td style={{ padding: "0 12px", textAlign: "right", fontFamily: font.mono, fontSize: 12, color: color.ink }}>
-                  {job.leadsCount ?? 0}
+                  {(job.leadsCount ?? 0).toLocaleString()}
                 </td>
                 <td style={{ padding: "0 12px", textAlign: "right", whiteSpace: "nowrap" }}>
                   <NeoButton variant="ghost" size="sm" onClick={() => navigate(`/results/${job.id}`)}>
@@ -487,7 +488,7 @@ function RecentJobsTable({ jobs }: { jobs: Job[] }) {
             <NeoProgress pct={job.progressPct ?? 0} />
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
               <span>{job.source === "bing" ? "Bing" : "Google"} · {timeAgo(job.createdAt)}</span>
-              <span style={{ fontFamily: font.mono, color: color.ink }}>{job.leadsCount ?? 0} leads</span>
+              <span style={{ fontFamily: font.mono, color: color.ink }}>{(job.leadsCount ?? 0).toLocaleString()} leads</span>
             </div>
             <NeoButton variant="ghost" size="sm" onClick={() => navigate(`/results/${job.id}`)}>
               Results
@@ -577,10 +578,19 @@ function ActivitySkeleton() {
   );
 }
 
-// Job-lifecycle event types the system log stream carries that should move the
-// numbers on this page -- a superset check against ACTIVITY_LABEL's keys plus
-// "result" (a lead landing changes PLACES/LEADS today, not just job status).
-const STATS_INVALIDATING_EVENTS = new Set(["finished", "failed", "started", "cancelled", "paused", "result"]);
+// Job-lifecycle event types the system log stream actually emits that should
+// move the numbers on this page ("result" changes PLACES/LEADS today, not just
+// job status).
+const STATS_INVALIDATING_EVENTS = new Set([
+  "job_done",
+  "job_paused",
+  "job_resumed",
+  "job_cancelled",
+  "target_started",
+  "target_done",
+  "target_error",
+  "result",
+]);
 
 export default function Dashboard() {
   const queryClient = useQueryClient();

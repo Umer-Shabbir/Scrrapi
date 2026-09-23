@@ -60,7 +60,7 @@ function Card({ title, meta, action, children }: { title: string; meta?: string;
       style={{
         background: color.white,
         border: `3px solid ${color.ink}`,
-        boxShadow: "6px 6px 0px 0px #111",
+        boxShadow: `6px 6px 0px 0px ${color.ink}`,
         padding: 24,
         display: "flex",
         flexDirection: "column",
@@ -267,9 +267,27 @@ export default function Locations() {
       <div className="neo-responsive-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 24 }}>
         <div>
           <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>LOCATIONS</h1>
-          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13, color: color.ink60, maxWidth: 700 }}>
+          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13, color: color.ink60, maxWidth: "65ch" }}>
             Build the area queue this job runs over — cascade by ZIP, or type an area by hand.{" "}
-            {keywords.length} keyword(s) × {locations.length} area(s) = {keywords.length * locations.length} target(s).
+            {keywords.length > 0 ? (
+              <span>
+                {keywords.length.toLocaleString()} keyword{keywords.length === 1 ? "" : "s"} ×{" "}
+                {locations.length.toLocaleString()} area{locations.length === 1 ? "" : "s"} ={" "}
+                <strong>{(keywords.length * locations.length).toLocaleString()}</strong> target{keywords.length * locations.length === 1 ? "" : "s"}.
+              </span>
+            ) : (
+              <span>
+                {locations.length.toLocaleString()} area{locations.length === 1 ? "" : "s"} queued —{" "}
+                <button
+                  type="button"
+                  onClick={() => navigate("/categories")}
+                  style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink, textDecoration: "underline" }}
+                >
+                  add keywords in Categories
+                </button>{" "}
+                to calculate total targets.
+              </span>
+            )}
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
@@ -505,6 +523,7 @@ export default function Locations() {
                   </NeoButton>
                   <button
                     type="button"
+                    aria-label={`Delete saved area set ${set.name}`}
                     onClick={() => deleteAreaSet(set.name)}
                     style={{ border: "none", background: "transparent", cursor: "pointer", color: color.ink60, fontSize: 14, padding: 4 }}
                   >
@@ -585,6 +604,7 @@ export default function Locations() {
                           {l.zipCode ?? l.label}
                           <button
                             type="button"
+                            aria-label={`Remove ${l.zipCode ?? l.label}`}
                             onClick={() => removeLocation(l.id)}
                             style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", fontSize: 10, color: color.ink }}
                           >

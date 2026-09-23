@@ -64,7 +64,7 @@ function TargetsTable({ targets }: { targets: JobDetail["targets"] }) {
           <thead>
             <tr style={{ background: color.sand }}>
               {["KEYWORD", "ZIP", "LOCATION", "PLACES", "STATUS"].map((h) => (
-                <th key={h} style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.35px", color: color.ink }}>{h}</th>
+                <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.35px", color: color.ink }}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -431,7 +431,7 @@ export default function Results() {
         />
       )}
       {tab === "Targets" && (
-        <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px #111" }}>
+        <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}` }}>
           <TargetsTable targets={targets} />
         </div>
       )}

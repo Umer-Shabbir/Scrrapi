@@ -47,7 +47,7 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 function lastActivityCaption(card: IntegrationCard): string {
-  if (card.status !== "connected") return "Never connected";
+  if (card.status !== "connected") return "";
   if (!card.lastEventSummary) return "Connected · no activity yet";
   const when = card.lastEventAt ? new Date(card.lastEventAt).toLocaleString() : "unknown time";
   return `${when} · ${card.lastEventSummary}`;
@@ -139,9 +139,11 @@ function IntegrationCardTile({
       <p style={{ margin: 0, fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
         {PROVIDER_DESCRIPTION[card.provider]}
       </p>
-      <p style={{ margin: 0, fontFamily: font.body, fontSize: 11, color: color.ink60 }}>
-        {lastActivityCaption(card)}
-      </p>
+      {card.status === "connected" && (
+        <p style={{ margin: 0, fontFamily: font.body, fontSize: 11, color: color.ink60 }}>
+          {lastActivityCaption(card)}
+        </p>
+      )}
       <div style={{ flex: 1 }} />
       {card.configurable ? (
         isCrm ? (
@@ -150,6 +152,7 @@ function IntegrationCardTile({
               <NeoButton
                 variant="destructive"
                 size="sm"
+                aria-label={`Disconnect ${PROVIDER_LABEL[card.provider]}`}
                 loading={disconnect.isPending}
                 onClick={() => disconnect.mutate(card.provider)}
               >
@@ -159,6 +162,7 @@ function IntegrationCardTile({
               <NeoButton
                 variant="ghost"
                 size="sm"
+                aria-label={`Connect ${PROVIDER_LABEL[card.provider]}`}
                 loading={connectOAuth.isPending}
                 onClick={() => connectOAuth.mutate(card.provider)}
               >
@@ -167,16 +171,32 @@ function IntegrationCardTile({
             )}
           </div>
         ) : (
-          <NeoButton variant="ghost" onClick={() => onConfigure(card.provider)}>
+          <NeoButton
+            variant="ghost"
+            aria-label={`${card.status === "connected" ? "Configure" : "Connect"} ${PROVIDER_LABEL[card.provider]}`}
+            onClick={() => onConfigure(card.provider)}
+          >
             {card.status === "connected" ? "Configure" : "Connect"}
           </NeoButton>
         )
       ) : (
-        <span title="Not available yet -- no API credentials configured for this provider">
-          <NeoButton variant="primary" disabled>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span
+            id={`integration-unavail-${card.provider}`}
+            style={{ fontFamily: font.body, fontSize: 11, color: color.ink60 }}
+          >
+            Not available yet — no API credentials configured.
+          </span>
+          <NeoButton
+            variant="primary"
+            size="sm"
+            disabled
+            aria-label={`Connect ${PROVIDER_LABEL[card.provider]} (unavailable)`}
+            aria-describedby={`integration-unavail-${card.provider}`}
+          >
             Connect
           </NeoButton>
-        </span>
+        </div>
       )}
     </div>
   );

@@ -150,7 +150,7 @@ export default function ScheduleDetail() {
         </div>
       )}
 
-      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px #111", padding: 20 }}>
+      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}`, padding: 20 }}>
         <p style={{ margin: "0 0 16px", fontFamily: font.body, fontWeight: 500, fontSize: 14, color: color.ink }}>RUN HISTORY</p>
 
         {runsQuery.isLoading && <SkeletonTable rows={4} columns={7} />}
@@ -174,7 +174,7 @@ export default function ScheduleDetail() {
                 <thead>
                   <tr style={{ background: color.sand }}>
                     {["STARTED", "DURATION", "TARGETS", "PLACES", "LEADS", "STATUS", ""].map((h) => (
-                      <th key={h} style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>{h}</th>
+                      <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
