@@ -937,13 +937,17 @@ export type EnrollmentStatus =
 
 export type AutomationNodeType =
   | "start"
+  | "schedule_trigger"
   | "send_gmail"
   | "send_smtp"
+  | "send_whatsapp"
+  | "social_dm"
   | "delay"
   | "condition"
   | "ab_split"
   | "webhook"
   | "update_lead"
+  | "lead_score_op"
   | "stop"
   // Enrichment, AI & CRM nodes
   | "find_website"
@@ -960,7 +964,8 @@ export type AutomationNodeType =
   | "ai_icebreaker"
   | "ai_qualifier"
   | "move_to_lead_set"
-  | "push_crm";
+  | "push_crm"
+  | "sheets_append";
 
 export type ConditionRuleType =
   | "has_replied"
@@ -1040,6 +1045,10 @@ export interface NodeRuntimeTelemetry {
   totalItemsProcessed: number;
   totalTimedOutItems?: number;
   lastBatchCount: number;
+  nextRunAt?: string | null;
+  lastRunAt?: string | null;
+  lastEnrolledCount?: number;
+  lastError?: string | null;
 }
 
 export interface EdgeQueueTelemetry {
@@ -1099,15 +1108,36 @@ export interface AutomationNodeData extends Record<string, unknown> {
   headersJson?: string;
   bodyJson?: string;
   saveResponseFields?: Record<string, string>;
+  timeoutSeconds?: number;
   // Enrichment / AI / CRM
   overwrite?: boolean;
+  replaceDirectoryUrls?: boolean;
+  useSearchApiFallback?: boolean;
   maxPages?: number;
-  registry?: "auto" | "nppes" | "companies_house" | "opencorporates";
+  registry?:
+    | "auto"
+    | "nppes"
+    | "companies_house"
+    | "france_rne"
+    | "norway_brreg"
+    | "denmark_cvr"
+    | "propublica_nonprofit"
+    | "nz_nzbn"
+    | "au_abn"
+    | "gleif"
+    | "opencorporates";
   provider?: string;
   titles?: string;
   onlyIfMissingOrGeneric?: boolean;
+  providers?: string[];
   acceptCatchAll?: boolean;
   maxCandidates?: number;
+  checkMode?: "any_personal" | "primary_only";
+  promotePersonalEmail?: boolean;
+  mxCheckMode?: "any_valid" | "primary_only";
+  promoteValidEmail?: boolean;
+  rejectDisposable?: boolean;
+  failOpenOnTimeout?: boolean;
   slowThresholdMs?: number;
   addIssueTags?: boolean;
   appendIssuesToPainPoints?: boolean;
@@ -1115,9 +1145,16 @@ export interface AutomationNodeData extends Record<string, unknown> {
   titleCaseCity?: boolean;
   normalizeWebsite?: boolean;
   normalizePhones?: boolean;
+  normalizeEmails?: boolean;
   criteria?: string;
+  applyAiTags?: boolean;
+  failOpenOnError?: boolean;
+  model?: string;
+  tone?: "conversational" | "warm" | "direct" | "consultative";
+  customInstructions?: string;
   targetLeadSetId?: string;
   removeFromSource?: boolean;
+  skipIfAlreadySynced?: boolean;
   // Delay
   amount?: number;
   unit?: "minutes" | "hours" | "days";
@@ -1134,6 +1171,46 @@ export interface AutomationNodeData extends Record<string, unknown> {
   addTags?: string[];
   removeTags?: string[];
   setSuppressed?: boolean | null;
+  // Schedule / Cron Trigger
+  cronExpression?: string;
+  timezone?: string;
+  leadSetId?: string;
+  filterRule?: string;
+  filterValue?: string;
+  batchLimit?: number;
+  allowReenroll?: boolean;
+  runOnActivate?: boolean;
+  // Send WhatsApp
+  messageMode?: "text" | "template";
+  templateName?: string;
+  templateLang?: string;
+  templateParams?: string;
+  contentSid?: string;
+  fallbackMobile?: boolean;
+  fallbackPhone?: boolean;
+  // Social DM / Follow-up Task
+  dmMode?: "task" | "api" | "api_with_task_fallback";
+  platform?: "auto" | "linkedin" | "instagram" | "facebook" | "twitter";
+  messageText?: string;
+  taskTitle?: string;
+  dueInDays?: number;
+  assignedToUserId?: string;
+  heyreachCampaignId?: string;
+  skipIfNoProfileUrl?: boolean;
+  // Google Sheets / Airtable Append Row
+  spreadsheetId?: string;
+  sheetTab?: string;
+  airtableBaseId?: string;
+  airtableTableName?: string;
+  columnMapping?: { header: string; value: string }[];
+  dedupeByField?: string;
+  updateOnDuplicate?: boolean;
+  createHeadersIfEmpty?: boolean;
+  // Lead Score / Math Operation
+  operation?: "add" | "subtract" | "set_delta" | "reset_delta" | "recalculate";
+  points?: number;
+  reason?: string;
+  dedupePerNode?: boolean;
 }
 
 export interface AutomationGraphNode {
@@ -1237,9 +1314,12 @@ export interface AutomationsResponse {
     pausedAutomations?: number;
     totalAutomations: number;
     totalEnrolled: number;
+    uniqueEnrolled?: number;
     totalRunning?: number;
+    totalInactiveQueued?: number;
     totalCompleted?: number;
     totalFailed?: number;
+    totalStopped?: number;
     totalStepsExecuted?: number;
     totalEnriched?: number;
     totalSent: number;
@@ -1285,14 +1365,78 @@ export interface AutomationMessage {
   id: string;
   nodeId: string;
   direction: "outbound" | "inbound" | "bounce";
+  channel?: "email" | "whatsapp";
+  provider?: string | null;
   senderEmail: string | null;
-  recipientEmail: string;
+  recipientEmail: string | null;
+  recipientPhone?: string | null;
   subject: string;
   bodyText?: string;
   bodyHtml?: string | null;
   status: string;
   error: string | null;
   sentAt: string;
+}
+
+export interface MessagingKeyEntry {
+  configured: boolean;
+  source: "settings" | "env" | null;
+  masked: string | null;
+  value: string | null;
+  group: string;
+  isSecret: boolean;
+}
+
+export interface MessagingKeysResponse {
+  keys: Record<string, MessagingKeyEntry>;
+  ready: {
+    metaWhatsapp: boolean;
+    twilioWhatsapp: boolean;
+    unipile: boolean;
+    heyreach: boolean;
+    airtable: boolean;
+    googleSheets: boolean;
+  };
+  googleSheetsEnvPathConfigured: boolean;
+}
+
+export type FollowUpTaskStatus = "open" | "done" | "skipped";
+export type FollowUpTaskPlatform = "linkedin" | "instagram" | "facebook" | "twitter" | "other";
+
+export interface FollowUpTask {
+  id: string;
+  automationId: string | null;
+  automationName: string | null;
+  enrollmentId: string | null;
+  resultId: string | null;
+  leadName: string | null;
+  leadCity: string | null;
+  leadPhone: string | null;
+  leadEmail: string | null;
+  nodeId: string | null;
+  assignedToUserId: string | null;
+  assignedToEmail: string | null;
+  platform: FollowUpTaskPlatform;
+  targetUrl: string | null;
+  title: string;
+  messageText: string;
+  notes: string | null;
+  status: FollowUpTaskStatus;
+  apiProvider: string | null;
+  apiStatus: string | null;
+  apiError: string | null;
+  dueAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FollowUpTasksResponse {
+  total: number;
+  page: number;
+  pageSize: number;
+  openCount: number;
+  items: FollowUpTask[];
 }
 
 export interface EnrollmentTimelineResponse {
@@ -1385,6 +1529,9 @@ export interface MarketingInboxItem {
   leadName: string | null;
   leadCity: string | null;
   senderEmail: string | null;
+  recipientPhone?: string | null;
+  channel?: "email" | "whatsapp";
+  provider?: string | null;
   accountId: string | null;
   subject: string;
   bodyText: string;
@@ -1400,7 +1547,9 @@ export interface MarketingAnalyticsResponse {
     pausedAutomations?: number;
     draftAutomations?: number;
     totalEnrolled: number;
+    uniqueEnrolled?: number;
     runningEnrollments?: number;
+    inactiveQueuedEnrollments?: number;
     completedEnrollments?: number;
     failedEnrollments?: number;
     stoppedEnrollments?: number;
@@ -1444,8 +1593,10 @@ export interface MarketingAnalyticsResponse {
     succeeded: number;
     enriched: number;
     skipped: number;
+    skippedPct?: number;
     failed: number;
     successRatePct: number;
+    activeSuccessRatePct?: number | null;
   }[];
   dailyActivity?: {
     date: string;
@@ -1464,6 +1615,7 @@ export interface MarketingAnalyticsResponse {
     hasEmailNodes?: boolean;
     enrolled: number;
     running?: number;
+    queuedInactive?: number;
     completed: number;
     failed?: number;
     stopped?: number;

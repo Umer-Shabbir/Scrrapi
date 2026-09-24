@@ -224,7 +224,20 @@ export const GENERAL_LEAD_RULES: ConditionRuleType[] = [
 
 export const RULES_BY_PARENT_TYPE: Record<AutomationNodeType, ConditionRuleType[]> = {
   start: GENERAL_LEAD_RULES,
+  schedule_trigger: GENERAL_LEAD_RULES,
   update_lead: GENERAL_LEAD_RULES,
+  lead_score_op: ["score_gte", "score_lte", "parent_enriched", "parent_skipped", "tag_contains"],
+  send_whatsapp: [
+    "has_replied",
+    "not_replied",
+    "reply_contains",
+    "parent_enriched",
+    "parent_skipped",
+    "parent_failed",
+    "tag_contains",
+  ],
+  social_dm: ["parent_enriched", "parent_skipped", "parent_failed", "tag_contains", "has_field"],
+  sheets_append: ["parent_enriched", "parent_skipped", "parent_failed", "tag_contains"],
   condition: GENERAL_LEAD_RULES,
   stop: GENERAL_LEAD_RULES,
   move_to_lead_set: ["parent_enriched", "parent_failed", "tag_contains", "status_equals"],

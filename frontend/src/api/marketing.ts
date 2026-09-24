@@ -8,12 +8,17 @@ import type {
   EmailTemplate,
   EnrichmentKeysResponse,
   EnrollmentTimelineResponse,
+  FollowUpTask,
+  FollowUpTaskPlatform,
+  FollowUpTaskStatus,
+  FollowUpTasksResponse,
   GraphValidationResult,
   MarketingAlertSettings,
   MarketingAnalyticsResponse,
   MarketingConfig,
   MarketingInboxItem,
   MarketingToken,
+  MessagingKeysResponse,
   NodeQueueInspection,
   NodeRuntimeTelemetry,
   PreviewEmailResponse,
@@ -227,11 +232,67 @@ export const marketingApi = {
   getEnrichmentKeys: () => api.get<EnrichmentKeysResponse>("/api/marketing/enrichment-keys"),
   saveEnrichmentKeys: (payload: Record<string, string | null>) =>
     api.put<EnrichmentKeysResponse>("/api/marketing/enrichment-keys", payload),
+  getMessagingKeys: () => api.get<MessagingKeysResponse>("/api/marketing/messaging-keys"),
+  saveMessagingKeys: (payload: Record<string, string | null>) =>
+    api.put<MessagingKeysResponse>("/api/marketing/messaging-keys", payload),
+  triggerScheduleNow: (automationId: string, nodeId?: string) =>
+    api.post<{ ok: boolean; enrolled: number }>(
+      `/api/marketing/automations/${automationId}/trigger-schedule`,
+      nodeId ? { nodeId } : undefined,
+    ),
+
+  // Follow-Up Tasks (Social DM Queue)
+  listTasks: (
+    params: {
+      status?: FollowUpTaskStatus | "";
+      platform?: FollowUpTaskPlatform | "";
+      automationId?: string;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set("status", params.status);
+    if (params.platform) qs.set("platform", params.platform);
+    if (params.automationId) qs.set("automationId", params.automationId);
+    if (params.q) qs.set("q", params.q);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    const query = qs.toString();
+    return api.get<FollowUpTasksResponse>(`/api/marketing/tasks${query ? `?${query}` : ""}`);
+  },
+  createTask: (payload: {
+    resultId?: string;
+    automationId?: string;
+    platform: FollowUpTaskPlatform;
+    targetUrl?: string;
+    title: string;
+    messageText?: string;
+    notes?: string;
+    dueAt?: string;
+  }) => api.post<FollowUpTask>("/api/marketing/tasks", payload),
+  updateTask: (
+    taskId: string,
+    payload: {
+      status?: FollowUpTaskStatus;
+      messageText?: string;
+      notes?: string | null;
+      targetUrl?: string | null;
+      title?: string;
+      assignedToUserId?: string | null;
+      dueAt?: string | null;
+    },
+  ) => api.patch<FollowUpTask>(`/api/marketing/tasks/${taskId}`, payload),
+  bulkUpdateTasks: (taskIds: string[], status: FollowUpTaskStatus) =>
+    api.post<{ updated: number }>("/api/marketing/tasks/bulk", { taskIds, status }),
+  deleteTask: (taskId: string) => api.del<{ ok: boolean }>(`/api/marketing/tasks/${taskId}`),
 
   // Unified Replies Inbox
-  listInbox: (params: { unreadOnly?: boolean; q?: string } = {}) => {
+  listInbox: (params: { unreadOnly?: boolean; channel?: "email" | "whatsapp" | ""; q?: string } = {}) => {
     const qs = new URLSearchParams();
     if (params.unreadOnly) qs.set("unreadOnly", "true");
+    if (params.channel) qs.set("channel", params.channel);
     if (params.q) qs.set("q", params.q);
     const query = qs.toString();
     return api.get<{ items: MarketingInboxItem[]; unreadCount: number }>(
