@@ -150,7 +150,7 @@ export default function RunsTab({ automation }: { automation: Automation }) {
           <thead>
             <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, textAlign: "left" }}>
               {["Lead", "Email", "Status", "Current Step", "Queue", "Next Action", "Attempts", "Error", "Actions"].map((h) => (
-                <th key={h} style={{ padding: "8px 10px", fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                <th key={h} scope="col" style={{ padding: "8px 10px", fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   {h}
                 </th>
               ))}
