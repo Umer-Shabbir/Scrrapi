@@ -24,13 +24,19 @@ import type {
 import { color, font, textColor } from "../../theme/neobrutalist";
 import InlineWarning from "../neo/InlineWarning";
 import NeoButton from "../neo/NeoButton";
-import EmailTemplateFields from "./EmailTemplateFields";
 import { DEFAULT_BATCH_BY_TYPE, NODE_META } from "./AutomationNodes";
 import {
   CONDITION_RULE_META,
   DEFAULT_FIELD_BY_PARENT,
   getRulesForParents,
 } from "./conditionCatalog";
+import {
+  LeadScoreOpInspector,
+  ScheduleTriggerInspector,
+  SendWhatsAppInspector,
+  SheetsAppendInspector,
+  SocialDmInspector,
+} from "./NewNodeInspectors";
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
@@ -103,6 +109,315 @@ interface NodeInspectorProps {
   onClose: () => void;
 }
 
+const ALLOWED_WEBHOOK_SAVE_FIELDS = new Set([
+  "email",
+  "phone",
+  "mobile_phone",
+  "website",
+  "decision_maker",
+  "linkedin",
+  "tech_stack",
+  "pain_points",
+  "tags",
+]);
+
+function WebhookInspector({
+  data,
+  patch,
+}: {
+  data: AutomationNodeData;
+  patch: (p: Partial<AutomationNodeData>) => void;
+}) {
+  const [mapDraft, setMapDraft] = useState<string>(() =>
+    data.saveResponseFields ? JSON.stringify(data.saveResponseFields, null, 2) : ""
+  );
+  const [mapError, setMapError] = useState<string | null>(null);
+
+  const rawHeaders = String(data.headersJson ?? "").trim();
+  let headersError: string | null = null;
+  if (rawHeaders) {
+    try {
+      const parsed = JSON.parse(rawHeaders);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        headersError = "Headers must be a JSON object.";
+      }
+    } catch {
+      headersError = "Headers JSON is invalid.";
+    }
+  }
+
+  const rawBody = String(data.bodyJson ?? "").trim();
+  let bodyError: string | null = null;
+  let bodyPlainTextNote = false;
+  if (rawBody) {
+    if (rawBody.startsWith("{") || rawBody.startsWith("[")) {
+      try {
+        JSON.parse(rawBody);
+      } catch {
+        bodyError = "Body looks like JSON but failed to parse.";
+      }
+    } else {
+      bodyPlainTextNote = true;
+    }
+  }
+
+  const unsupportedKeys = (() => {
+    if (!data.saveResponseFields || typeof data.saveResponseFields !== "object") return [];
+    return Object.keys(data.saveResponseFields).filter(
+      (k) => !ALLOWED_WEBHOOK_SAVE_FIELDS.has(k)
+    );
+  })();
+
+  const handleMapChange = (next: string) => {
+    setMapDraft(next);
+    const trimmed = next.trim();
+    if (!trimmed) {
+      setMapError(null);
+      patch({ saveResponseFields: undefined });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        setMapError("Must be a JSON object mapping lead field → response key.");
+        return;
+      }
+      setMapError(null);
+      patch({ saveResponseFields: parsed as Record<string, string> });
+    } catch {
+      setMapError("Invalid JSON — previous valid mapping is kept until fixed.");
+    }
+  };
+
+  return (
+    <>
+      <div>
+        <label style={labelStyle}>Webhook URL *</label>
+        <input
+          value={String(data.url ?? "")}
+          onChange={(e) => patch({ url: e.target.value })}
+          placeholder="https://hooks.slack.com/services/..."
+          style={{ ...inputStyle, fontFamily: font.mono }}
+        />
+        <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+          Public http/https hosts only; private/loopback IPs and redirects are blocked.
+        </div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div>
+          <label style={labelStyle}>Method</label>
+          <select
+            value={String(data.method ?? "POST")}
+            onChange={(e) => patch({ method: e.target.value as "POST" | "PUT" | "PATCH" })}
+            style={inputStyle}
+          >
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+          </select>
+        </div>
+        <div>
+          <label style={labelStyle}>Timeout (sec)</label>
+          <input
+            type="number"
+            min={1}
+            max={30}
+            value={data.timeoutSeconds ?? 12}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              patch({
+                timeoutSeconds: Number.isFinite(v)
+                  ? Math.max(1, Math.min(30, Math.round(v)))
+                  : 12,
+              });
+            }}
+            style={inputStyle}
+          />
+        </div>
+      </div>
+      <div>
+        <label style={labelStyle}>Headers JSON (optional)</label>
+        <textarea
+          rows={2}
+          value={String(data.headersJson ?? "")}
+          onChange={(e) => patch({ headersJson: e.target.value })}
+          placeholder='{"Authorization": "Bearer ..."}'
+          style={{ ...inputStyle, fontFamily: font.mono, fontSize: 11.5 }}
+        />
+        {headersError && <InlineWarning>{headersError}</InlineWarning>}
+      </div>
+      <div>
+        <label style={labelStyle}>Body JSON (optional, supports {"{{tokens}}"})</label>
+        <textarea
+          rows={5}
+          value={String(data.bodyJson ?? "")}
+          onChange={(e) => patch({ bodyJson: e.target.value })}
+          placeholder={'{"text": "Reached {{name}} ({{email}})"}'}
+          style={{ ...inputStyle, fontFamily: font.mono, fontSize: 11.5 }}
+        />
+        {bodyError && <InlineWarning>{bodyError}</InlineWarning>}
+        {!bodyError && bodyPlainTextNote && (
+          <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+            Non-JSON body will be sent as <code>{'{"text": "..."}'}</code>.
+          </div>
+        )}
+        <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+          Valid JSON templates render <code>{"{{tokens}}"}</code> inside string values so quotes/newlines never break JSON.
+        </div>
+      </div>
+      <div>
+        <label style={labelStyle}>Save Response Fields (optional JSON map)</label>
+        <textarea
+          rows={3}
+          value={mapDraft}
+          onChange={(e) => handleMapChange(e.target.value)}
+          placeholder={'{\n  "email": "data.email",\n  "decision_maker": "owner"\n}'}
+          style={{ ...inputStyle, fontFamily: font.mono, fontSize: 11 }}
+        />
+        {mapError && <InlineWarning>{mapError}</InlineWarning>}
+        {!mapError && unsupportedKeys.length > 0 && (
+          <InlineWarning>
+            Ignored unsupported field(s): {unsupportedKeys.join(", ")}.
+          </InlineWarning>
+        )}
+        <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+          Supports dotted paths (e.g. <code>data.email</code>). Allowed: email, phone, mobile_phone,
+          website, decision_maker, linkedin, tech_stack, pain_points, tags.
+        </div>
+      </div>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5 }}>
+        <input
+          type="checkbox"
+          checked={data.overwrite !== false}
+          onChange={(e) => patch({ overwrite: e.target.checked })}
+        />
+        <span>Overwrite existing lead fields when mapping response</span>
+      </label>
+    </>
+  );
+}
+
+function parseTagDraft(val: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of val.split(",")) {
+    const cleaned = part.replace(/\s+/g, " ").trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (!seen.has(key)) {
+      out.push(cleaned);
+      seen.add(key);
+    }
+  }
+  return out;
+}
+
+function UpdateLeadInspector({
+  data,
+  patch,
+}: {
+  data: AutomationNodeData;
+  patch: (p: Partial<AutomationNodeData>) => void;
+}) {
+  const [addDraft, setAddDraft] = useState<string>(() =>
+    Array.isArray(data.addTags) ? data.addTags.join(", ") : ""
+  );
+  const [removeDraft, setRemoveDraft] = useState<string>(() =>
+    Array.isArray(data.removeTags) ? data.removeTags.join(", ") : ""
+  );
+
+  const addTags = parseTagDraft(addDraft);
+  const removeTags = parseTagDraft(removeDraft);
+  const removeSet = new Set(removeTags.map((t) => t.toLowerCase()));
+  const overlap = addTags.filter((t) => removeSet.has(t.toLowerCase()));
+  const isNoOp =
+    !data.setStatus &&
+    addTags.length === 0 &&
+    removeTags.length === 0 &&
+    (data.setSuppressed === undefined || data.setSuppressed === null);
+
+  return (
+    <>
+      <div>
+        <label style={labelStyle}>Set Lead Status</label>
+        <select
+          value={String(data.setStatus ?? "")}
+          onChange={(e) =>
+            patch({ setStatus: e.target.value as "" | "open" | "claimed" | "closed" })
+          }
+          style={inputStyle}
+        >
+          <option value="">Leave unchanged</option>
+          <option value="open">open</option>
+          <option value="claimed">claimed</option>
+          <option value="closed">closed</option>
+        </select>
+      </div>
+      <div>
+        <label style={labelStyle}>Add Tags (comma-separated)</label>
+        <input
+          value={addDraft}
+          onChange={(e) => {
+            setAddDraft(e.target.value);
+            patch({ addTags: parseTagDraft(e.target.value) });
+          }}
+          placeholder="contacted, warm"
+          style={inputStyle}
+        />
+      </div>
+      <div>
+        <label style={labelStyle}>Remove Tags (comma-separated)</label>
+        <input
+          value={removeDraft}
+          onChange={(e) => {
+            setRemoveDraft(e.target.value);
+            patch({ removeTags: parseTagDraft(e.target.value) });
+          }}
+          placeholder="cold"
+          style={inputStyle}
+        />
+      </div>
+      {overlap.length > 0 && (
+        <InlineWarning>
+          Tag(s) in both Add and Remove (Add wins): {overlap.join(", ")}.
+        </InlineWarning>
+      )}
+      <div>
+        <label style={labelStyle}>Suppressed Flag</label>
+        <select
+          value={
+            data.setSuppressed === true
+              ? "true"
+              : data.setSuppressed === false
+                ? "false"
+                : ""
+          }
+          onChange={(e) =>
+            patch({
+              setSuppressed: e.target.value === "" ? null : e.target.value === "true",
+            })
+          }
+          style={inputStyle}
+        >
+          <option value="">Leave unchanged</option>
+          <option value="true">Mark Suppressed</option>
+          <option value="false">Clear Suppressed</option>
+        </select>
+      </div>
+      {isNoOp && (
+        <InlineWarning>
+          No status, tag, or suppression changes configured — this node will be a no-op.
+        </InlineWarning>
+      )}
+      <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60, lineHeight: 1.45 }}>
+        Tags are deduplicated case-insensitively, removals run before additions, and the total tag
+        list is capped at 500 chars on whole-tag boundaries. Marking a lead suppressed blocks future
+        sends in automations.
+      </div>
+    </>
+  );
+}
+
 export default function NodeInspector({
   automationId,
   node,
@@ -131,7 +446,10 @@ export default function NodeInspector({
   const [showQueueDetail, setShowQueueDetail] = useState(false);
   const qc = useQueryClient();
 
-  const nodeDefaults = DEFAULT_BATCH_BY_TYPE[node.type];
+  const nodeDefaults =
+    node.type === "start" || node.type === "schedule_trigger" || node.type === "stop"
+      ? null
+      : DEFAULT_BATCH_BY_TYPE[node.type];
 
   const { data: queueDetail } = useQuery({
     queryKey: ["marketing-node-queues", automationId, node.id],
@@ -197,13 +515,6 @@ export default function NodeInspector({
   });
 
   const patch = (next: Partial<AutomationNodeData>) => onUpdateNodeData(node.id, next);
-
-  const tagsToStr = (arr: unknown) => (Array.isArray(arr) ? arr.join(", ") : "");
-  const strToTags = (val: string) =>
-    val
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
 
   return (
     <div
@@ -280,7 +591,114 @@ export default function NodeInspector({
           />
         </div>
 
-        {/* Batch, Jitter, Backpressure & Queue Controls (applies to every node) */}
+        {/* Batch, Jitter, Backpressure & Queue Controls (worker nodes only) */}
+        {(node.type === "start" || node.type === "schedule_trigger") && runtime && (
+          <div
+            style={{
+              border: `2.5px solid ${color.ink}`,
+              background: color.white,
+              padding: 10,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ ...labelStyle, marginBottom: 0 }}>Lead Pool</span>
+              <span
+                style={{
+                  border: `1.5px solid ${color.ink}`,
+                  background: runtime.paused ? color.pink : color.green,
+                  color: color.ink,
+                  padding: "1px 5px",
+                  fontFamily: font.mono,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                }}
+              >
+                {runtime.paused ? "paused" : "ready"}
+              </span>
+            </div>
+            <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink }}>
+              Waiting in pool: <strong>{runtime.inboxCount}</strong>
+            </div>
+            <div style={{ fontFamily: font.body, fontSize: 11, color: color.ink60, lineHeight: 1.35 }}>
+              The next node pulls leads from this pool using its own batch size and delay.
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              <button
+                type="button"
+                onClick={() => togglePauseMut.mutate()}
+                disabled={togglePauseMut.isPending}
+                style={{
+                  border: `2px solid ${color.ink}`,
+                  background: runtime.paused ? color.green : color.pink,
+                  color: color.ink,
+                  padding: "3px 7px",
+                  fontFamily: font.mono,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {runtime.paused ? "RESUME POOL" : "PAUSE POOL"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQueueDetail((v) => !v)}
+                style={{
+                  border: `2px solid ${color.ink}`,
+                  background: showQueueDetail ? color.blue : color.sand,
+                  color: showQueueDetail ? color.white : color.ink,
+                  padding: "3px 7px",
+                  fontFamily: font.mono,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {showQueueDetail ? "HIDE POOL" : "INSPECT POOL"}
+              </button>
+            </div>
+            {showQueueDetail && queueDetail && (
+              <div
+                style={{
+                  border: `2px solid ${color.ink}`,
+                  background: color.bg,
+                  padding: 6,
+                  fontFamily: font.mono,
+                  fontSize: 9.5,
+                  maxHeight: 160,
+                  overflowY: "auto",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                {queueDetail.inbox.length > 0 ? (
+                  <>
+                    <div style={{ fontWeight: 700, textTransform: "uppercase", color: color.ink }}>
+                      Waiting ({queueDetail.inbox.length})
+                    </div>
+                    {queueDetail.inbox.slice(0, 12).map((item) => (
+                      <div key={`pool-${item.enrollmentId}`} style={{ color: color.ink60, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {item.leadName || item.email || "Lead"}
+                      </div>
+                    ))}
+                    {queueDetail.inbox.length > 12 && (
+                      <div style={{ color: color.ink60 }}>…+{queueDetail.inbox.length - 12} more</div>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ color: color.ink60 }}>No leads waiting in the Start pool.</div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {nodeDefaults && (
         <div
           style={{
             border: `2.5px solid ${color.ink}`,
@@ -568,6 +986,7 @@ export default function NodeInspector({
             </>
           )}
         </div>
+        )}
 
         {/* START */}
         {node.type === "start" && (
@@ -623,16 +1042,24 @@ export default function NodeInspector({
                   + Manage
                 </Link>
               </div>
-              <div style={{ border: `2.5px solid ${color.ink}`, background: color.white, padding: 6, display: "flex", flexDirection: "column", gap: 4, maxHeight: 140, overflowY: "auto" }}>
+              <div style={{ border: `2.5px solid ${color.ink}`, background: color.white, padding: 6, display: "flex", flexDirection: "column", gap: 4, maxHeight: 160, overflowY: "auto" }}>
                 {compatibleAccounts.map((acc) => {
                   const checked = selectedPoolIds.includes(acc.id);
+                  const isHealthy = acc.status === "connected";
+                  const pTag =
+                    acc.provider === "gmail_oauth"
+                      ? "OAUTH"
+                      : acc.provider === "gmail_smtp"
+                        ? "APP PW"
+                        : "SMTP";
                   return (
                     <label
                       key={acc.id}
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 8,
+                        justifyContent: "space-between",
+                        gap: 6,
                         padding: "4px 6px",
                         background: checked ? color.yellow : "transparent",
                         cursor: "pointer",
@@ -640,18 +1067,40 @@ export default function NodeInspector({
                         fontSize: 12,
                       }}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => togglePoolAccount(acc.id)}
-                      />
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        <strong>{acc.label}</strong> ({acc.emailAddress})
+                      <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePoolAccount(acc.id)}
+                        />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <strong>{acc.label}</strong> ({acc.emailAddress})
+                        </span>
+                      </span>
+                      <span style={{ display: "flex", gap: 3, flexShrink: 0, fontFamily: font.mono, fontSize: 9, fontWeight: 700 }}>
+                        <span style={{ border: `1px solid ${color.ink}`, padding: "0 3px", background: color.sand }}>
+                          {pTag}
+                        </span>
+                        {!isHealthy && (
+                          <span style={{ border: `1px solid ${color.ink}`, padding: "0 3px", background: color.pink, color: color.onAccent }}>
+                            {acc.status.toUpperCase()}
+                          </span>
+                        )}
                       </span>
                     </label>
                   );
                 })}
               </div>
+              {selectedPoolIds.some((id) => {
+                const a = compatibleAccounts.find((x) => x.id === id);
+                return a && a.status !== "connected";
+              }) && (
+                <div style={{ marginTop: 6 }}>
+                  <InlineWarning>
+                    One or more selected sender accounts are not connected (paused/disabled/error) and will be skipped during rotation.
+                  </InlineWarning>
+                </div>
+              )}
               {selectedPoolIds.length > 1 && (
                 <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60, marginTop: 4 }}>
                   Round-robin rotation active across {selectedPoolIds.length} inboxes.
@@ -669,44 +1118,132 @@ export default function NodeInspector({
               )}
             </div>
 
-            {templates.length > 0 && (
-              <div>
-                <label style={labelStyle}>Load from Template</label>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const tmpl = templates.find((t) => t.id === e.target.value);
-                    if (tmpl) {
-                      patch({
-                        templateId: tmpl.id,
-                        subject: tmpl.subject,
-                        bodyText: tmpl.bodyText,
-                        bodyHtml: tmpl.bodyHtml ?? "",
-                      });
-                    }
-                  }}
-                  style={inputStyle}
-                >
-                  <option value="">Insert a saved template…</option>
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {(() => {
+              const selectedTemplateId = String(data.templateId ?? "");
+              const selectedTemplate = selectedTemplateId
+                ? templates.find((t) => t.id === selectedTemplateId)
+                : undefined;
+              const missingTemplate = Boolean(selectedTemplateId && !selectedTemplate);
+              const hasSubjectOrBody = Boolean(
+                String(data.subject ?? "").trim() ||
+                  String(data.bodyText ?? "").trim() ||
+                  String(data.bodyHtml ?? "").trim()
+              );
+              const displaySubject = String(data.subject ?? "") || selectedTemplate?.subject || "";
+              const displayBody =
+                String(data.bodyText ?? "") ||
+                selectedTemplate?.bodyText ||
+                (String(data.bodyHtml ?? "") || selectedTemplate?.bodyHtml
+                  ? "(HTML email body)"
+                  : "");
 
-            <EmailTemplateFields
-              compact
-              subject={String(data.subject ?? "")}
-              bodyText={String(data.bodyText ?? "")}
-              bodyHtml={String(data.bodyHtml ?? "")}
-              accountId={data.accountId ? String(data.accountId) : undefined}
-              leadSetId={leadSetId}
-              sampleLeads={sampleLeadsData?.items ?? []}
-              onChange={(next) => patch(next)}
-            />
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>Email Template *</label>
+                    <Link
+                      to="/automations/templates"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                        border: `2px solid ${color.ink}`,
+                        background: color.yellow,
+                        color: color.ink,
+                        padding: "2px 7px",
+                        fontFamily: font.body,
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <AddIcon sx={{ fontSize: 13 }} />
+                      New Template
+                    </Link>
+                  </div>
+                  <select
+                    value={selectedTemplate ? selectedTemplate.id : ""}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      if (!id) {
+                        patch({ templateId: "", subject: "", bodyText: "", bodyHtml: "" });
+                        return;
+                      }
+                      const tmpl = templates.find((t) => t.id === id);
+                      if (tmpl) {
+                        patch({
+                          templateId: tmpl.id,
+                          subject: tmpl.subject,
+                          bodyText: tmpl.bodyText,
+                          bodyHtml: tmpl.bodyHtml ?? "",
+                        });
+                      }
+                    }}
+                    style={inputStyle}
+                  >
+                    <option value="">
+                      {templates.length > 0 ? "Choose an email template…" : "No saved templates yet"}
+                    </option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  {missingTemplate && (
+                    <InlineWarning>
+                      The previously selected template was removed. Choose another template or keep using the saved copy below.
+                    </InlineWarning>
+                  )}
+                  {!selectedTemplate && !missingTemplate && hasSubjectOrBody && (
+                    <InlineWarning>
+                      This node currently uses an inline email copy (no template linked). Pick a template above to replace it.
+                    </InlineWarning>
+                  )}
+                  {templates.length === 0 && (
+                    <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+                      Create a reusable template in{" "}
+                      <Link to="/automations/templates">Email Templates</Link> first, then select it here.
+                    </div>
+                  )}
+                  {(selectedTemplate || hasSubjectOrBody) && (
+                    <div
+                      style={{
+                        border: `2px solid ${color.ink}`,
+                        background: color.white,
+                        padding: "8px 9px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ fontFamily: font.mono, fontSize: 10, fontWeight: 700, color: color.ink60, textTransform: "uppercase" }}>
+                        Preview (saved copy)
+                      </div>
+                      <div style={{ fontFamily: font.body, fontSize: 12, fontWeight: 700, color: color.ink, wordBreak: "break-word" }}>
+                        {displaySubject || "(No subject)"}
+                      </div>
+                      {displayBody && (
+                        <div
+                          style={{
+                            fontFamily: font.body,
+                            fontSize: 11.5,
+                            color: color.ink60,
+                            whiteSpace: "pre-line",
+                            maxHeight: 90,
+                            overflow: "hidden",
+                            wordBreak: "break-word",
+                          }}
+                        >
+                          {displayBody.slice(0, 220)}
+                          {displayBody.length > 220 ? "…" : ""}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12, cursor: "pointer" }}>
@@ -717,6 +1254,11 @@ export default function NodeInspector({
                 />
                 Reply in same email thread (for follow-ups)
               </label>
+              {Boolean(data.replyInThread) && selectedPoolIds.length > 1 && (
+                <InlineWarning>
+                  With multiple sender accounts in a pool, if the original sender hits its cap or is paused, the follow-up may start a new thread.
+                </InlineWarning>
+              )}
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12, cursor: "pointer" }}>
                 <input
                   type="checkbox"
@@ -754,7 +1296,7 @@ export default function NodeInspector({
                 </select>
               )}
               {testMsg && (
-                <div style={{ fontFamily: font.body, fontSize: 11.5, fontWeight: 700, color: testMsg.kind === "ok" ? "#15803d" : color.pink }}>
+                <div style={{ fontFamily: font.body, fontSize: 11.5, fontWeight: 700, color: testMsg.kind === "ok" ? textColor.green : color.pink }}>
                   {testMsg.text}
                 </div>
               )}
@@ -809,8 +1351,9 @@ export default function NodeInspector({
                 <input
                   type="number"
                   min={0}
+                  step="any"
                   value={Number(data.jitterMinMinutes ?? 0)}
-                  onChange={(e) => patch({ jitterMinMinutes: Number(e.target.value) })}
+                  onChange={(e) => patch({ jitterMinMinutes: Math.max(0, Number(e.target.value) || 0) })}
                   style={inputStyle}
                 />
               </div>
@@ -819,12 +1362,18 @@ export default function NodeInspector({
                 <input
                   type="number"
                   min={0}
+                  step="any"
                   value={Number(data.jitterMaxMinutes ?? 0)}
-                  onChange={(e) => patch({ jitterMaxMinutes: Number(e.target.value) })}
+                  onChange={(e) => patch({ jitterMaxMinutes: Math.max(0, Number(e.target.value) || 0) })}
                   style={inputStyle}
                 />
               </div>
             </div>
+            {Number(data.jitterMaxMinutes ?? 0) < Number(data.jitterMinMinutes ?? 0) && (
+              <InlineWarning>
+                Jitter Max must be greater than or equal to Jitter Min.
+              </InlineWarning>
+            )}
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5, cursor: "pointer" }}>
               <input
                 type="checkbox"
@@ -833,6 +1382,9 @@ export default function NodeInspector({
               />
               Clamp wake time into the automation&apos;s send window
             </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Shortening duration unblocks waiting leads on the next tick (when send-window clamping is off).
+            </div>
           </>
         )}
 
@@ -1011,11 +1563,11 @@ export default function NodeInspector({
                     min={0}
                     step="any"
                     value={Number(data.waitForReplyHours ?? 0)}
-                    onChange={(e) => patch({ waitForReplyHours: Number(e.target.value) })}
+                    onChange={(e) => patch({ waitForReplyHours: Math.max(0, Number(e.target.value) || 0) })}
                     style={inputStyle}
                   />
                   <div style={{ fontFamily: font.body, fontSize: 11, color: color.ink60, marginTop: 4 }}>
-                    0 checks immediately. Turn off &ldquo;Stop on reply&rdquo; in Settings if you want replied leads to continue down this Condition branch.
+                    0 checks immediately. Leads wake as soon as a reply arrives (or when the wait expires). Turn off &ldquo;Stop on reply&rdquo; in Settings if you want replied leads to continue down this Condition branch.
                   </div>
                 </div>
               )}
@@ -1024,101 +1576,46 @@ export default function NodeInspector({
         })()}
 
         {/* A/B SPLIT */}
-        {node.type === "ab_split" && (
-          <>
-            <div>
-              <label style={labelStyle}>
-                Variant A Traffic: {Number(data.variantAPercent ?? 50)}% (Variant B: {100 - Number(data.variantAPercent ?? 50)}%)
-              </label>
-              <input
-                type="range"
-                min={5}
-                max={95}
-                step={5}
-                value={Number(data.variantAPercent ?? 50)}
-                onChange={(e) => patch({ variantAPercent: Number(e.target.value) })}
-                style={{ width: "100%" }}
-              />
-            </div>
-            <div style={{ fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
-              Connect <strong>VAR A</strong> and <strong>VAR B</strong> handles to different email nodes to compare reply and bounce rates in Analytics.
-            </div>
-          </>
-        )}
+        {node.type === "ab_split" && (() => {
+          const rawPct = Number(data.variantAPercent ?? 50);
+          const pctA = Number.isFinite(rawPct) ? Math.max(1, Math.min(99, Math.round(rawPct))) : 50;
+          return (
+            <>
+              <div>
+                <label style={labelStyle}>
+                  Variant A Traffic: {pctA}% (Variant B: {100 - pctA}%)
+                </label>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <input
+                    type="range"
+                    min={1}
+                    max={99}
+                    step={1}
+                    value={pctA}
+                    onChange={(e) => patch({ variantAPercent: Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 50))) })}
+                    style={{ flex: 1 }}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    value={pctA}
+                    onChange={(e) => patch({ variantAPercent: Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 50))) })}
+                    style={{ ...inputStyle, width: 64, textAlign: "center", fontFamily: font.mono }}
+                  />
+                </div>
+              </div>
+              <div style={{ fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
+                Connect <strong>VAR A</strong> and <strong>VAR B</strong> handles to different email nodes to compare reply and bounce rates in Analytics. Each lead stays pinned to its assigned variant on retry.
+              </div>
+            </>
+          );
+        })()}
 
         {/* WEBHOOK */}
         {node.type === "webhook" && (
-          <>
-            <div>
-              <label style={labelStyle}>Webhook URL *</label>
-              <input
-                value={String(data.url ?? "")}
-                onChange={(e) => patch({ url: e.target.value })}
-                placeholder="https://hooks.slack.com/services/..."
-                style={{ ...inputStyle, fontFamily: font.mono }}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Method</label>
-              <select
-                value={String(data.method ?? "POST")}
-                onChange={(e) => patch({ method: e.target.value as "POST" | "PUT" | "PATCH" })}
-                style={inputStyle}
-              >
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-                <option value="PATCH">PATCH</option>
-              </select>
-            </div>
-            <div>
-              <label style={labelStyle}>Headers JSON (optional)</label>
-              <textarea
-                rows={2}
-                value={String(data.headersJson ?? "")}
-                onChange={(e) => patch({ headersJson: e.target.value })}
-                placeholder='{"Authorization": "Bearer ..."}'
-                style={{ ...inputStyle, fontFamily: font.mono, fontSize: 11.5 }}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Body JSON (optional, supports {"{{tokens}}"})</label>
-              <textarea
-                rows={5}
-                value={String(data.bodyJson ?? "")}
-                onChange={(e) => patch({ bodyJson: e.target.value })}
-                placeholder={'{"text": "Reached {{name}} ({{email}})"}'}
-                style={{ ...inputStyle, fontFamily: font.mono, fontSize: 11.5 }}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Save Response Fields (optional JSON map)</label>
-              <textarea
-                rows={2}
-                value={
-                  data.saveResponseFields
-                    ? JSON.stringify(data.saveResponseFields)
-                    : ""
-                }
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
-                  if (!raw) {
-                    patch({ saveResponseFields: undefined });
-                    return;
-                  }
-                  try {
-                    const parsed = JSON.parse(raw);
-                    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                      patch({ saveResponseFields: parsed as Record<string, string> });
-                    }
-                  } catch {
-                    // keep previous valid mapping while typing
-                  }
-                }}
-                placeholder='{"email": "found_email", "decision_maker": "owner"}'
-                style={{ ...inputStyle, fontFamily: font.mono, fontSize: 11 }}
-              />
-            </div>
-          </>
+          <WebhookInspector key={node.id} data={data} patch={patch} />
         )}
 
         {/* ENRICHMENT, AI & CRM INSPECTORS */}
@@ -1126,6 +1623,7 @@ export default function NodeInspector({
           node.type === "registry_lookup" ||
           node.type === "xray_lookup" ||
           node.type === "deep_crawl" ||
+          node.type === "tech_fingerprint" ||
           node.type === "ai_icebreaker") && (
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5 }}>
             <input
@@ -1137,17 +1635,50 @@ export default function NodeInspector({
           </label>
         )}
 
+        {node.type === "find_website" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={data.replaceDirectoryUrls !== false}
+                onChange={(e) => patch({ replaceDirectoryUrls: e.target.checked })}
+              />
+              Treat directory/social URLs (Facebook, Yelp, etc.) as missing &amp; search for official site
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={data.useSearchApiFallback !== false}
+                onChange={(e) => patch({ useSearchApiFallback: e.target.checked })}
+              />
+              Fall back to configured Search APIs (Serper / Brave / SerpAPI) if Startpage finds nothing
+            </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Existing websites returning 403/429/503 or timeouts are kept safe instead of overwritten.
+            </div>
+          </div>
+        )}
+
         {node.type === "deep_crawl" && (
-          <div>
-            <label style={labelStyle}>Max Pages per Site (1–50)</label>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={Number(data.maxPages ?? 10)}
-              onChange={(e) => patch({ maxPages: Number(e.target.value) })}
-              style={inputStyle}
-            />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div>
+              <label style={labelStyle}>Max Pages per Site (1–50)</label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                step={1}
+                value={Number(data.maxPages ?? 10)}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(50, Math.round(Number(e.target.value) || 1)));
+                  patch({ maxPages: val });
+                }}
+                style={inputStyle}
+              />
+            </div>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Skips directory/social URLs and off-site redirects. When &ldquo;Overwrite&rdquo; is off, only newly discovered emails, phones, mobiles, decision makers, and socials are added.
+            </div>
           </div>
         )}
 
@@ -1157,17 +1688,27 @@ export default function NodeInspector({
             <select
               value={String(data.registry ?? "auto")}
               onChange={(e) =>
-                patch({ registry: e.target.value as "auto" | "nppes" | "companies_house" | "opencorporates" })
+                patch({
+                  registry: e.target.value as NonNullable<AutomationNodeData["registry"]>,
+                })
               }
               style={inputStyle}
             >
-              <option value="auto">Auto-detect (UK→CH, US Medical→NPPES, else OC)</option>
+              <option value="auto">Auto-detect by country &amp; category (10 registries)</option>
               <option value="nppes">US NPPES Healthcare (Free, no key)</option>
+              <option value="propublica_nonprofit">US Nonprofits / IRS 990 (Free, no key)</option>
+              <option value="france_rne">France RNE / Sirene — Dirigeants (Free, no key)</option>
+              <option value="norway_brreg">Norway Brreg — Roller (Free, no key)</option>
+              <option value="denmark_cvr">Denmark CVR — Owners/Phone/Email (Free, no key)</option>
               <option value="companies_house">UK Companies House (Free API key)</option>
-              <option value="opencorporates">OpenCorporates (Global)</option>
+              <option value="nz_nzbn">New Zealand NZBN v5 (Free API key)</option>
+              <option value="au_abn">Australia ABR ABN Lookup (Free GUID)</option>
+              <option value="gleif">GLEIF Global LEI (Free, no key · entity ID)</option>
+              <option value="opencorporates">OpenCorporates (Global, optional key)</option>
             </select>
             <div style={{ marginTop: 6, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
-              Keys managed in <Link to="/marketing/settings">Enrichment &amp; Keys</Link>.
+              Matches active companies by name, skips resigned/protected officers &amp; registered-agent firms. Keys managed in{" "}
+              <Link to="/marketing/settings">Enrichment &amp; Keys</Link>.
             </div>
           </div>
         )}
@@ -1188,7 +1729,7 @@ export default function NodeInspector({
               </select>
             </div>
             <div>
-              <label style={labelStyle}>Title Keywords (OR clause)</label>
+              <label style={labelStyle}>Title Keywords (OR or comma-separated)</label>
               <input
                 value={String(data.titles ?? "")}
                 onChange={(e) => patch({ titles: e.target.value })}
@@ -1197,7 +1738,7 @@ export default function NodeInspector({
               />
             </div>
             <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
-              Uses public search indexes only (never touches LinkedIn directly). Configure keys in{" "}
+              Uses public search indexes only (never touches LinkedIn directly). Automatically falls back across configured keys in Auto mode and skips former/non-person hits. Configure keys in{" "}
               <Link to="/marketing/settings">Enrichment &amp; Keys</Link>.
             </div>
           </>
@@ -1225,8 +1766,12 @@ export default function NodeInspector({
                 type="number"
                 min={1}
                 max={7}
+                step={1}
                 value={Number(data.maxCandidates ?? 5)}
-                onChange={(e) => patch({ maxCandidates: Number(e.target.value) })}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(7, Math.round(Number(e.target.value) || 1)));
+                  patch({ maxCandidates: val });
+                }}
                 style={inputStyle}
               />
             </div>
@@ -1246,36 +1791,78 @@ export default function NodeInspector({
               />
               Accept catch-all addresses if no strict valid hit
             </label>
-          </>
-        )}
-
-        {node.type === "waterfall_enrich" && (
-          <>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5 }}>
-              <input
-                type="checkbox"
-                checked={data.onlyIfMissingOrGeneric !== false}
-                onChange={(e) => patch({ onlyIfMissingOrGeneric: e.target.checked })}
-              />
-              Only run when email is missing or generic (recommended)
-            </label>
-            <div style={{ fontSize: 11.5, fontFamily: font.body, color: color.ink60 }}>
-              Cascades through Hunter, Prospeo, Datagma, and Findymail using keys configured in{" "}
-              <Link to="/settings">App Settings</Link>.
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Skips free webmail/directory domains (e.g. gmail.com, facebook.com), stops immediately on catch-all domains to save credits, and falls back across configured keys in Auto mode.
             </div>
           </>
         )}
 
+        {node.type === "waterfall_enrich" && (() => {
+          const allProviders = ["hunter", "prospeo", "datagma", "findymail"] as const;
+          const selectedProviders: string[] = Array.isArray(data.providers)
+            ? data.providers.map(String)
+            : [...allProviders];
+          const toggleProvider = (prov: string) => {
+            const next = selectedProviders.includes(prov)
+              ? selectedProviders.filter((p) => p !== prov)
+              : [...selectedProviders, prov];
+            patch({ providers: next });
+          };
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={data.onlyIfMissingOrGeneric !== false}
+                  onChange={(e) => patch({ onlyIfMissingOrGeneric: e.target.checked })}
+                />
+                Only run when email is missing or generic (recommended)
+              </label>
+              <div>
+                <label style={labelStyle}>Providers in Cascade</label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                  {allProviders.map((prov) => (
+                    <label
+                      key={prov}
+                      style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: font.body, fontSize: 12, textTransform: "capitalize" }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedProviders.includes(prov)}
+                        onChange={() => toggleProvider(prov)}
+                      />
+                      {prov}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {selectedProviders.length === 0 && (
+                <InlineWarning>
+                  No waterfall providers selected. This node will skip every lead.
+                </InlineWarning>
+              )}
+              <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+                Skips webmail/directory domains (e.g. gmail.com, facebook.com), saves discovered emails, mobiles &amp; decision makers. Keys configured in{" "}
+                <Link to="/settings">App Settings</Link>.
+              </div>
+            </div>
+          );
+        })()}
+
         {node.type === "site_audit" && (
           <>
             <div>
-              <label style={labelStyle}>Slow Load Threshold (ms)</label>
+              <label style={labelStyle}>Slow Load Threshold (ms, 500–15000)</label>
               <input
                 type="number"
                 min={500}
                 max={15000}
+                step={100}
                 value={Number(data.slowThresholdMs ?? 2500)}
-                onChange={(e) => patch({ slowThresholdMs: Number(e.target.value) })}
+                onChange={(e) => {
+                  const val = Math.max(500, Math.min(15000, Math.round(Number(e.target.value) || 500)));
+                  patch({ slowThresholdMs: val });
+                }}
                 style={inputStyle}
               />
             </div>
@@ -1293,42 +1880,224 @@ export default function NodeInspector({
                 checked={Boolean(data.appendIssuesToPainPoints)}
                 onChange={(e) => patch({ appendIssuesToPainPoints: e.target.checked })}
               />
-              Append audit issues to lead Pain Points
+              Append audit issues to lead Pain Points (deduped)
             </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              403/429/503 WAF blocks, non-HTML responses &amp; directory/social URLs are skipped cleanly instead of creating false issue tags.
+            </div>
           </>
         )}
 
-        {node.type === "clean_data" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {node.type === "tech_fingerprint" && (
+          <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+            Inspects homepage HTML &amp; response headers for CMS (WordPress, WooCommerce, Shopify, Wix, Squarespace, Webflow, Next.js, Drupal, GoDaddy, Weebly), pixels (GTM, GA, Meta Pixel, Hotjar, Clarity), chat/CRM/booking (HubSpot, Mailchimp, Klaviyo, Calendly, Intercom, Zendesk, Tidio, Crisp), Stripe &amp; infra (Cloudflare, Vercel, Netlify). Skips directory/social URLs and SSRF hosts.
+          </div>
+        )}
+
+        {node.type === "verify_email_mx" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div>
+              <label style={labelStyle}>Inspection Mode</label>
+              <select
+                value={String(data.mxCheckMode ?? "any_valid")}
+                onChange={(e) => patch({ mxCheckMode: e.target.value as "any_valid" | "primary_only" })}
+                style={inputStyle}
+              >
+                <option value="any_valid">Scan all emails (VALID if any domain has MX)</option>
+                <option value="primary_only">Primary (first) email only</option>
+              </select>
+            </div>
+            {(data.mxCheckMode ?? "any_valid") === "any_valid" && (
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={data.promoteValidEmail !== false}
+                  onChange={(e) => patch({ promoteValidEmail: e.target.checked })}
+                />
+                Promote first valid email to primary position
+              </label>
+            )}
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
-              <input type="checkbox" checked={data.stripLegalSuffixes !== false} onChange={(e) => patch({ stripLegalSuffixes: e.target.checked })} />
-              Strip legal suffixes (LLC, Inc., | taglines)
+              <input
+                type="checkbox"
+                checked={data.rejectDisposable !== false}
+                onChange={(e) => patch({ rejectDisposable: e.target.checked })}
+              />
+              Reject disposable/throwaway domains (mailinator, etc.)
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
-              <input type="checkbox" checked={data.titleCaseCity !== false} onChange={(e) => patch({ titleCaseCity: e.target.checked })} />
-              Title-case city names
+              <input
+                type="checkbox"
+                checked={data.failOpenOnTimeout !== false}
+                onChange={(e) => patch({ failOpenOnTimeout: e.target.checked })}
+              />
+              Allow through on transient DNS timeout (avoid false drops)
             </label>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
-              <input type="checkbox" checked={data.normalizeWebsite !== false} onChange={(e) => patch({ normalizeWebsite: e.target.checked })} />
-              Normalize website URLs
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
-              <input type="checkbox" checked={data.normalizePhones !== false} onChange={(e) => patch({ normalizePhones: e.target.checked })} />
-              Format phone numbers consistently
-            </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Free DNS check with 10-min TTL caching and RFC 7505 Null-MX (`0 .`) rejection. Works on any existing email domain (including gmail.com).
+            </div>
+          </div>
+        )}
+
+        {node.type === "check_generic_email" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div>
+              <label style={labelStyle}>Inspection Mode</label>
+              <select
+                value={String(data.checkMode ?? "any_personal")}
+                onChange={(e) => patch({ checkMode: e.target.value as "any_personal" | "primary_only" })}
+                style={inputStyle}
+              >
+                <option value="any_personal">Scan all emails (branch Personal if any is direct)</option>
+                <option value="primary_only">Primary (first) email only</option>
+              </select>
+            </div>
+            {(data.checkMode ?? "any_personal") === "any_personal" && (
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={data.promotePersonalEmail !== false}
+                  onChange={(e) => patch({ promotePersonalEmail: e.target.checked })}
+                />
+                Promote found personal email to primary position
+              </label>
+            )}
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Missing or malformed emails route to the <strong>GENERIC</strong> branch. Handles +tags, trailing digits (e.g. info2@), and 80+ role prefixes.
+            </div>
+          </div>
+        )}
+
+        {node.type === "clean_data" && (() => {
+          const allOff =
+            data.stripLegalSuffixes === false &&
+            data.titleCaseCity === false &&
+            data.normalizeWebsite === false &&
+            data.normalizePhones === false &&
+            data.normalizeEmails === false;
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input type="checkbox" checked={data.stripLegalSuffixes !== false} onChange={(e) => patch({ stripLegalSuffixes: e.target.checked })} />
+                Clean business names (LLC, Inc., | taglines, ALL CAPS)
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input type="checkbox" checked={data.titleCaseCity !== false} onChange={(e) => patch({ titleCaseCity: e.target.checked })} />
+                Normalize city casing &amp; punctuation
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input type="checkbox" checked={data.normalizeWebsite !== false} onChange={(e) => patch({ normalizeWebsite: e.target.checked })} />
+                Normalize website URLs (strip tracking params, drop junk)
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input type="checkbox" checked={data.normalizePhones !== false} onChange={(e) => patch({ normalizePhones: e.target.checked })} />
+                Format phone &amp; mobile numbers (country-aware, dedupe)
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+                <input type="checkbox" checked={data.normalizeEmails !== false} onChange={(e) => patch({ normalizeEmails: e.target.checked })} />
+                Clean &amp; deduplicate emails (lowercase, drop junk)
+              </label>
+              {allOff && (
+                <InlineWarning>
+                  All cleaning rules are turned off. This node will skip every lead.
+                </InlineWarning>
+              )}
+            </div>
+          );
+        })()}
+
+        {node.type === "ai_icebreaker" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div>
+                <label style={labelStyle}>Model</label>
+                <select
+                  value={String(data.model ?? "claude-haiku-4-5-20251001")}
+                  onChange={(e) => patch({ model: e.target.value })}
+                  style={inputStyle}
+                >
+                  <option value="claude-haiku-4-5-20251001">Haiku 4.5 (Fast)</option>
+                  <option value="claude-sonnet-4-5-20250929">Sonnet 4.5 (Best)</option>
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Tone</label>
+                <select
+                  value={String(data.tone ?? "conversational")}
+                  onChange={(e) =>
+                    patch({
+                      tone: e.target.value as "conversational" | "warm" | "direct" | "consultative",
+                    })
+                  }
+                  style={inputStyle}
+                >
+                  <option value="conversational">Conversational</option>
+                  <option value="warm">Warm &amp; Friendly</option>
+                  <option value="direct">Direct</option>
+                  <option value="consultative">Consultative</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label style={labelStyle}>Custom Guidance (optional)</label>
+              <textarea
+                rows={3}
+                value={String(data.customInstructions ?? "")}
+                onChange={(e) => patch({ customInstructions: e.target.value })}
+                placeholder="e.g. Mention their Google reviews or missing booking form. Never mention AI."
+                style={{ ...inputStyle, resize: "vertical" }}
+              />
+            </div>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Uses city, rating, reviews, sentiment, pain points, tech stack, unclaimed status &amp; tags. Anthropic key configured in{" "}
+              <Link to="/settings">App Settings</Link>.
+            </div>
           </div>
         )}
 
         {node.type === "ai_qualifier" && (
-          <div>
-            <label style={labelStyle}>Qualification Criteria (Anthropic Claude) *</label>
-            <textarea
-              rows={5}
-              value={String(data.criteria ?? "")}
-              onChange={(e) => patch({ criteria: e.target.value })}
-              placeholder="e.g. Qualify independent local plumbers or HVAC shops with rating >= 4.2 and an outdated/missing website. Disqualify national chains."
-              style={{ ...inputStyle, resize: "vertical" }}
-            />
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div>
+              <label style={labelStyle}>Model</label>
+              <select
+                value={String(data.model ?? "claude-haiku-4-5-20251001")}
+                onChange={(e) => patch({ model: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="claude-haiku-4-5-20251001">Haiku 4.5 (Fast)</option>
+                <option value="claude-sonnet-4-5-20250929">Sonnet 4.5 (Best)</option>
+              </select>
+            </div>
+            <div>
+              <label style={labelStyle}>Qualification Criteria (Anthropic Claude) *</label>
+              <textarea
+                rows={5}
+                value={String(data.criteria ?? "")}
+                onChange={(e) => patch({ criteria: e.target.value })}
+                placeholder="e.g. Qualify independent local plumbers or HVAC shops with rating >= 4.2 and an outdated/missing website. Disqualify national chains."
+                style={{ ...inputStyle, resize: "vertical" }}
+              />
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={data.applyAiTags !== false}
+                onChange={(e) => patch({ applyAiTags: e.target.checked })}
+              />
+              Apply AI-suggested tags to lead (slugified, max 5)
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={Boolean(data.failOpenOnError)}
+                onChange={(e) => patch({ failOpenOnError: e.target.checked })}
+              />
+              Route to FIT if Anthropic API errors (default: NO FIT)
+            </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Evaluates name, category, location, rating, reviews, tech stack, sentiment, pain points, tags, unclaimed &amp; contact presence. Key in{" "}
+              <Link to="/settings">App Settings</Link>.
+            </div>
           </div>
         )}
 
@@ -1343,12 +2112,17 @@ export default function NodeInspector({
               >
                 <option value="">Choose Lead Set…</option>
                 {leadSets.map((ls) => (
-                  <option key={ls.id} value={ls.id}>
-                    {ls.name} ({ls.leadsCount} leads)
+                  <option key={ls.id} value={ls.id} disabled={ls.id === leadSetId}>
+                    {ls.name} ({ls.leadsCount} leads){ls.id === leadSetId ? " — source set" : ""}
                   </option>
                 ))}
               </select>
             </div>
+            {data.targetLeadSetId && String(data.targetLeadSetId) === leadSetId && (
+              <InlineWarning>
+                Target Lead Set is the same as this automation&apos;s source set — leads will be skipped.
+              </InlineWarning>
+            )}
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5 }}>
               <input
                 type="checkbox"
@@ -1357,85 +2131,106 @@ export default function NodeInspector({
               />
               Remove lead from source Lead Set (Move instead of Copy)
             </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
+              Deduplicates by both lead ID and identity key. Any active automation watching the target set with auto-enroll enabled will pick up added leads automatically.
+            </div>
           </>
         )}
 
         {node.type === "push_crm" && (
-          <div>
-            <label style={labelStyle}>CRM Provider</label>
-            <select
-              value={String(data.provider ?? "hubspot")}
-              onChange={(e) => patch({ provider: e.target.value })}
-              style={inputStyle}
-            >
-              <option value="hubspot">HubSpot</option>
-              <option value="gohighlevel">GoHighLevel</option>
-              <option value="pipedrive">Pipedrive</option>
-            </select>
-            <div style={{ marginTop: 6, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
-              Connect credentials under <Link to="/integrations">Integrations</Link>.
+          <>
+            <div>
+              <label style={labelStyle}>CRM Provider</label>
+              <select
+                value={
+                  String(data.provider ?? "hubspot").toLowerCase() === "ghl"
+                    ? "gohighlevel"
+                    : String(data.provider ?? "hubspot").toLowerCase()
+                }
+                onChange={(e) => patch({ provider: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="hubspot">HubSpot</option>
+                <option value="gohighlevel">GoHighLevel</option>
+                <option value="pipedrive">Pipedrive</option>
+              </select>
             </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 12.5 }}>
+              <input
+                type="checkbox"
+                checked={data.skipIfAlreadySynced !== false}
+                onChange={(e) => patch({ skipIfAlreadySynced: e.target.checked })}
+              />
+              <span>Skip leads already tagged as synced to this CRM</span>
+            </label>
+            <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60, lineHeight: 1.45 }}>
+              Connect credentials under <Link to="/integrations">Integrations</Link>.
+              Strips trailing titles from contact names, uses the first email/phone/website from
+              multi-value CSV fields, and deduplicates by email before creating.
+              {String(data.provider ?? "hubspot").toLowerCase().includes("gohighlevel") ||
+              String(data.provider ?? "hubspot").toLowerCase() === "ghl"
+                ? " GoHighLevel also forwards your configured locationId if present."
+                : ""}
+            </div>
+          </>
+        )}
+
+        {/* STOP / END */}
+        {node.type === "stop" && (
+          <div
+            style={{
+              border: `2.5px solid ${color.ink}`,
+              background: color.white,
+              padding: 10,
+              fontFamily: font.body,
+              fontSize: 11.5,
+              color: color.ink60,
+              lineHeight: 1.45,
+            }}
+          >
+            <div style={{ ...labelStyle, marginBottom: 4 }}>Terminal Node</div>
+            Leads reaching this node are marked <strong>completed</strong> immediately with their
+            next execution cleared. Stop / End nodes cannot have outgoing connections. The Label
+            above is recorded in the completion step log.
           </div>
         )}
 
         {/* UPDATE LEAD */}
         {node.type === "update_lead" && (
-          <>
-            <div>
-              <label style={labelStyle}>Set Lead Status</label>
-              <select
-                value={String(data.setStatus ?? "")}
-                onChange={(e) => patch({ setStatus: e.target.value as "" | "open" | "claimed" | "closed" })}
-                style={inputStyle}
-              >
-                <option value="">Leave unchanged</option>
-                <option value="open">open</option>
-                <option value="claimed">claimed</option>
-                <option value="closed">closed</option>
-              </select>
-            </div>
-            <div>
-              <label style={labelStyle}>Add Tags (comma-separated)</label>
-              <input
-                value={tagsToStr(data.addTags)}
-                onChange={(e) => patch({ addTags: strToTags(e.target.value) })}
-                placeholder="contacted, warm"
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Remove Tags (comma-separated)</label>
-              <input
-                value={tagsToStr(data.removeTags)}
-                onChange={(e) => patch({ removeTags: strToTags(e.target.value) })}
-                placeholder="cold"
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Suppressed Flag</label>
-              <select
-                value={
-                  data.setSuppressed === true
-                    ? "true"
-                    : data.setSuppressed === false
-                      ? "false"
-                      : ""
-                }
-                onChange={(e) =>
-                  patch({
-                    setSuppressed:
-                      e.target.value === "" ? null : e.target.value === "true",
-                  })
-                }
-                style={inputStyle}
-              >
-                <option value="">Leave unchanged</option>
-                <option value="true">Mark Suppressed</option>
-                <option value="false">Clear Suppressed</option>
-              </select>
-            </div>
-          </>
+          <UpdateLeadInspector key={node.id} data={data} patch={patch} />
+        )}
+
+        {/* SCHEDULE / CRON TRIGGER */}
+        {node.type === "schedule_trigger" && (
+          <ScheduleTriggerInspector
+            automationId={automationId}
+            nodeId={node.id}
+            isPreview={isPreview}
+            runtime={runtime}
+            data={data}
+            leadSets={leadSets}
+            patch={patch}
+          />
+        )}
+
+        {/* SEND WHATSAPP */}
+        {node.type === "send_whatsapp" && (
+          <SendWhatsAppInspector data={data} patch={patch} />
+        )}
+
+        {/* SOCIAL DM / FOLLOW-UP TASK */}
+        {node.type === "social_dm" && (
+          <SocialDmInspector data={data} patch={patch} />
+        )}
+
+        {/* GOOGLE SHEETS / AIRTABLE APPEND ROW */}
+        {node.type === "sheets_append" && (
+          <SheetsAppendInspector data={data} patch={patch} />
+        )}
+
+        {/* LEAD SCORE / MATH OPERATION */}
+        {node.type === "lead_score_op" && (
+          <LeadScoreOpInspector data={data} patch={patch} />
         )}
         {/* Connections (disconnect any single incoming/outgoing wire) */}
         {onDeleteEdge && (incomingEdges.length > 0 || outgoingEdges.length > 0) && (
