@@ -6,6 +6,7 @@ import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import { marketingApi } from "../../api/marketing";
 import { color, font, shadow, textColor } from "../../theme/neobrutalist";
 import NeoButton from "../../components/neo/NeoButton";
+import MessagingSettingsSection from "../../components/marketing/MessagingSettingsSection";
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
@@ -59,10 +60,12 @@ const KEY_GROUPS: {
   },
   {
     title: "3. Official Business Registries",
-    subtitle: "US NPPES Healthcare Registry works FREE with no API key! Add keys below for UK / Global registries.",
+    subtitle: "US NPPES, US Nonprofits (ProPublica), France RNE, Norway Brreg, Denmark CVR & GLEIF work FREE with no API key! Add optional free keys below for UK, NZ, AU, or higher OpenCorporates limits.",
     bg: color.blue,
     fields: [
       { key: "companiesHouseApiKey", label: "UK Companies House API Key", hint: "developer.company-information.service.gov.uk (free)" },
+      { key: "nzbnApiKey", label: "New Zealand NZBN API Key (Optional)", hint: "api.business.govt.nz (free MBIE subscription key)" },
+      { key: "abrGuid", label: "Australia ABR ABN Lookup GUID (Optional)", hint: "abr.business.gov.au/Tools/WebServices (free GUID)" },
       { key: "opencorporatesApiKey", label: "OpenCorporates API Key (Optional)", hint: "opencorporates.com" },
     ],
   },
@@ -130,14 +133,13 @@ export default function MarketingSettings() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: 920 }}>
       <div>
-        <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.5px", textTransform: "uppercase", color: color.ink60 }}>
-          AUTOMATION / KEYS &amp; ALERTS
-        </p>
-        <h1 style={{ margin: "4px 0 0", fontFamily: font.head, fontSize: 32, color: color.ink }}>
+        <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 32, color: color.ink }}>
           KEYS &amp; ALERTS
         </h1>
-        <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13.5, color: color.ink60 }}>
-          Configure API keys for automation enrichment nodes (X-Ray search, bulk verifiers, business registries) and workflow alert webhooks.
+        <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13.5, color: color.ink60, maxWidth: "65ch" }}>
+          Third-party enrichment keys and workflow alert webhooks. For inbound access tokens, use{" "}
+          <Link to="/api-keys" style={{ color: textColor.blue, fontWeight: 700 }}>API Keys</Link>; for global scraper &amp; AI keys, use{" "}
+          <Link to="/settings" style={{ color: textColor.blue, fontWeight: 700 }}>App Settings</Link>.
         </p>
       </div>
 
@@ -155,7 +157,7 @@ export default function MarketingSettings() {
           }}
         >
           <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700 }}>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}>
             ✕
           </button>
         </div>
@@ -166,7 +168,7 @@ export default function MarketingSettings() {
         <div style={{ fontFamily: font.body, fontSize: 12.5, color: color.ink }}>
           <strong>Shared keys (configured in main Settings):</strong>{" "}
           Anthropic AI:{" "}
-          <strong style={{ color: keysData?.sharedKeys.anthropicConfigured ? "#15803d" : "#be123c" }}>
+          <strong style={{ color: keysData?.sharedKeys.anthropicConfigured ? textColor.green : textColor.pink }}>
             {keysData?.sharedKeys.anthropicConfigured ? "✓ Configured" : "Missing"}
           </strong>{" "}
           · Paid Waterfall:{" "}
@@ -187,13 +189,13 @@ export default function MarketingSettings() {
           <div
             style={{
               background: grp.bg,
-              color: color.ink,
+              color: color.onAccent,
               borderBottom: `3px solid ${color.ink}`,
               padding: "10px 16px",
             }}
           >
             <div style={{ fontFamily: font.head, fontSize: 16 }}>{grp.title}</div>
-            <div style={{ fontFamily: font.body, fontSize: 12, opacity: 0.9, marginTop: 2 }}>{grp.subtitle}</div>
+            <div style={{ fontFamily: font.body, fontSize: 12, opacity: 0.9, marginTop: 2, maxWidth: "65ch" }}>{grp.subtitle}</div>
           </div>
           <div style={{ padding: 16, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
             {grp.fields.map((f) => {
@@ -202,12 +204,14 @@ export default function MarketingSettings() {
                 <div key={f.key}>
                   <label style={labelStyle}>
                     <span>{f.label}</span>
-                    <span style={{ fontFamily: font.mono, fontSize: 10, color: st?.configured ? "#15803d" : color.ink60 }}>
+                    <span style={{ fontFamily: font.mono, fontSize: 10, color: st?.configured ? textColor.green : color.ink60 }}>
                       {st?.configured ? `SET (${st.masked})` : "NOT SET"}
                     </span>
                   </label>
                   <input
                     type="password"
+                    autoComplete="new-password"
+                    name={`enrichment_key_${f.key}`}
                     value={draftKeys[f.key] ?? ""}
                     onChange={(e) => setDraftKeys({ ...draftKeys, [f.key]: e.target.value })}
                     placeholder={st?.configured ? "Enter new key to replace…" : f.hint}
@@ -230,6 +234,8 @@ export default function MarketingSettings() {
           Save Enrichment Keys
         </NeoButton>
       </div>
+
+      <MessagingSettingsSection />
 
       {/* Alert Webhook Settings */}
       <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
