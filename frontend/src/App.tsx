@@ -20,6 +20,7 @@ import MarketingAnalytics from "./pages/marketing/MarketingAnalytics";
 import MarketingAutomations from "./pages/marketing/MarketingAutomations";
 import MarketingInbox from "./pages/marketing/MarketingInbox";
 import MarketingSettings from "./pages/marketing/MarketingSettings";
+import MarketingTasks from "./pages/marketing/MarketingTasks";
 import NotFound from "./pages/NotFound";
 import Proxies from "./pages/Proxies";
 import Results from "./pages/Results";
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/automations/:id/editor" element={<AutomationEditor />} />
         <Route path="/automations/reports" element={<MarketingAnalytics />} />
         <Route path="/automations/inbox" element={<MarketingInbox />} />
+        <Route path="/automations/tasks" element={<MarketingTasks />} />
         <Route path="/automations/accounts" element={<EmailAccounts />} />
         <Route path="/automations/templates" element={<EmailTemplates />} />
         <Route path="/automations/settings" element={<MarketingSettings />} />
@@ -77,6 +79,7 @@ export default function App() {
         <Route path="/marketing/automations/:id/editor" element={<LegacyEditorRedirect />} />
         <Route path="/marketing/analytics" element={<LegacyRedirect to="/automations/reports" />} />
         <Route path="/marketing/inbox" element={<LegacyRedirect to="/automations/inbox" />} />
+        <Route path="/marketing/tasks" element={<LegacyRedirect to="/automations/tasks" />} />
         <Route path="/marketing/accounts" element={<LegacyRedirect to="/automations/accounts" />} />
         <Route path="/marketing/templates" element={<LegacyRedirect to="/automations/templates" />} />
         <Route path="/marketing/settings" element={<LegacyRedirect to="/automations/settings" />} />
