@@ -22,6 +22,7 @@ const inputStyle: React.CSSProperties = {
 export default function MarketingInbox() {
   const qc = useQueryClient();
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [channel, setChannel] = useState<"" | "email" | "whatsapp">("");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<MarketingInboxItem | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -29,8 +30,8 @@ export default function MarketingInbox() {
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["marketing-inbox", unreadOnly, search],
-    queryFn: () => marketingApi.listInbox({ unreadOnly, q: search }),
+    queryKey: ["marketing-inbox", unreadOnly, channel, search],
+    queryFn: () => marketingApi.listInbox({ unreadOnly, channel, q: search }),
     refetchInterval: 20_000,
   });
 
@@ -81,10 +82,7 @@ export default function MarketingInbox() {
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
         <div>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.5px", textTransform: "uppercase", color: color.ink60 }}>
-            AUTOMATION / REPLIES
-          </p>
-          <h1 style={{ margin: "4px 0 0", fontFamily: font.head, fontSize: 32, color: color.ink }}>
+          <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 32, color: color.ink }}>
             REPLIES INBOX{" "}
             {(data?.unreadCount ?? 0) > 0 && (
               <span
@@ -119,21 +117,44 @@ export default function MarketingInbox() {
           }}
         >
           <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700 }}>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}>
             ✕
           </button>
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 18, alignItems: "start" }}>
+      <div className="neo-responsive-row" style={{ display: "flex", gap: 18, alignItems: "flex-start" }}>
         {/* Left List */}
-        <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="neo-responsive-fill" style={{ width: 340, flexShrink: 0, border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search replies..."
+            aria-label="Search replies"
             style={{ ...inputStyle, padding: "6px 10px" }}
           />
+          <div style={{ display: "flex", gap: 4 }}>
+            {(["", "email", "whatsapp"] as const).map((ch) => (
+              <button
+                key={ch || "all"}
+                type="button"
+                onClick={() => setChannel(ch)}
+                style={{
+                  border: `2px solid ${color.ink}`,
+                  background: channel === ch ? (ch === "whatsapp" ? "#4ade80" : color.yellow) : color.white,
+                  color: channel === ch ? color.onAccent : color.ink,
+                  padding: "3px 8px",
+                  fontFamily: font.mono,
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  textTransform: "uppercase",
+                }}
+              >
+                {ch || "All"}
+              </button>
+            ))}
+          </div>
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: font.body, fontSize: 12, cursor: "pointer" }}>
             <input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />
             Unread only
@@ -159,25 +180,39 @@ export default function MarketingInbox() {
                     onClick={() => selectItem(item)}
                     style={{
                       border: `2.5px solid ${color.ink}`,
-                      background: active ? color.yellow : unread ? "#fff4c2" : color.bg,
+                      background: active ? color.yellow : unread ? "var(--tint-unread)" : color.bg,
                       padding: "8px 10px",
                       textAlign: "left",
                       cursor: "pointer",
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <strong style={{ fontFamily: font.body, fontSize: 13, color: color.ink }}>
+                      <strong style={{ fontFamily: font.body, fontSize: 13, color: active ? color.onAccent : color.ink }}>
                         {unread ? "● " : ""}
                         {item.leadName || item.senderEmail}
                       </strong>
-                      <span style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60 }}>
+                      <span style={{ fontFamily: font.mono, fontSize: 9.5, color: active ? "rgba(17,17,17,0.72)" : color.ink60 }}>
                         {new Date(item.receivedAt + "Z").toLocaleDateString()}
                       </span>
                     </div>
-                    <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
-                      {item.automationName}
+                    <div style={{ fontFamily: font.mono, fontSize: 10.5, color: active ? "rgba(17,17,17,0.72)" : color.ink60, display: "flex", gap: 6, alignItems: "center" }}>
+                      {item.channel === "whatsapp" && (
+                        <span
+                          style={{
+                            border: `1.5px solid ${color.ink}`,
+                            background: "#4ade80",
+                            color: color.onAccent,
+                            padding: "0 4px",
+                            fontSize: 9,
+                            fontWeight: 700,
+                          }}
+                        >
+                          WA
+                        </span>
+                      )}
+                      <span>{item.automationName}</span>
                     </div>
-                    <div style={{ fontFamily: font.body, fontSize: 12, color: color.ink, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <div style={{ fontFamily: font.body, fontSize: 12, color: active ? color.onAccent : color.ink, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {item.subject || item.bodyText}
                     </div>
                   </button>
@@ -188,10 +223,12 @@ export default function MarketingInbox() {
         </div>
 
         {/* Right Thread */}
-        <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ flex: 1, minWidth: 0, border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
           {!selected ? (
             <div style={{ padding: 48, textAlign: "center", fontFamily: font.body, fontSize: 13.5, color: color.ink60 }}>
-              Select a reply on the left to view the full email thread and respond.
+              {items.length === 0
+                ? "No replies to display yet. Replies from your connected email accounts will appear here automatically."
+                : "Select a reply on the left to view the full email thread and respond."}
             </div>
           ) : (
             <>

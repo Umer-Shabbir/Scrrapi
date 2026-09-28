@@ -123,14 +123,11 @@ export default function EmailTemplates() {
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 16 }}>
         <div>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.5px", textTransform: "uppercase", color: color.ink60 }}>
-            AUTOMATION / EMAIL TEMPLATES
-          </p>
-          <h1 style={{ margin: "4px 0 0", fontFamily: font.head, fontSize: 32, color: color.ink }}>
+          <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 32, color: color.ink }}>
             EMAIL TEMPLATES
           </h1>
-          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13.5, color: color.ink60 }}>
-            Reusable templates with personalization tokens you can drop straight into any Gmail or SMTP automation node.
+          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13.5, color: color.ink60, maxWidth: "65ch" }}>
+            Reusable outreach email bodies with personalization tokens for Gmail and SMTP nodes (separate from Job Templates).
           </p>
         </div>
         <NeoButton onClick={startNew}>
@@ -139,10 +136,13 @@ export default function EmailTemplates() {
         </NeoButton>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 18, alignItems: "start" }}>
+      <div className="neo-responsive-row" style={{ display: "flex", gap: 18, alignItems: "flex-start" }}>
         {/* Left Template List */}
         <div
+          className="neo-responsive-fill"
           style={{
+            width: 300,
+            flexShrink: 0,
             border: `3px solid ${color.ink}`,
             background: color.white,
             boxShadow: shadow.sm,
@@ -156,6 +156,7 @@ export default function EmailTemplates() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search templates..."
+            aria-label="Search email templates"
             style={{ ...inputStyle, padding: "6px 10px" }}
           />
           {isLoading ? (
@@ -210,6 +211,8 @@ export default function EmailTemplates() {
         {/* Right Template Editor */}
         <div
           style={{
+            flex: 1,
+            minWidth: 0,
             border: `3px solid ${color.ink}`,
             background: color.white,
             boxShadow: shadow.sm,
@@ -220,8 +223,18 @@ export default function EmailTemplates() {
           }}
         >
           {!selectedId ? (
-            <div style={{ padding: 40, textAlign: "center", fontFamily: font.body, fontSize: 13.5, color: color.ink60 }}>
-              Select a template on the left or create a new one.
+            <div style={{ padding: 40, textAlign: "center", fontFamily: font.body, fontSize: 13.5, color: color.ink60, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+              <span>
+                {templates.length === 0
+                  ? "No email templates created yet. Create your first outreach template to get started."
+                  : "Select a template on the left or create a new one."}
+              </span>
+              {templates.length === 0 && (
+                <NeoButton size="sm" onClick={startNew}>
+                  <AddIcon sx={{ fontSize: 16, mr: 0.4 }} />
+                  Create Template
+                </NeoButton>
+              )}
             </div>
           ) : (
             <>

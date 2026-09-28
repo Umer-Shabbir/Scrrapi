@@ -250,13 +250,10 @@ export default function EmailAccounts() {
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 16 }}>
         <div>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.5px", textTransform: "uppercase", color: color.ink60 }}>
-            AUTOMATION / EMAIL SENDERS
-          </p>
-          <h1 style={{ margin: "4px 0 0", fontFamily: font.head, fontSize: 32, color: color.ink }}>
+          <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 32, color: color.ink }}>
             EMAIL ACCOUNTS
           </h1>
-          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13.5, color: color.ink60 }}>
+          <p style={{ margin: "6px 0 0", fontFamily: font.body, fontSize: 13.5, color: color.ink60, maxWidth: "65ch" }}>
             Connect Gmail (Sign in with Google or App Password) or professional SMTP/IMAP mailboxes for automation nodes.
           </p>
         </div>
@@ -284,8 +281,9 @@ export default function EmailAccounts() {
           <span>{banner.text}</span>
           <button
             type="button"
+            aria-label="Dismiss notification"
             onClick={() => setBanner(null)}
-            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700 }}
+            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}
           >
             ✕
           </button>
@@ -429,29 +427,41 @@ export default function EmailAccounts() {
                   <NeoButton
                     size="sm"
                     variant="secondary"
+                    aria-label={`Test connection for ${acc.label}`}
+                    title="Verify SMTP/IMAP/OAuth login credentials"
                     loading={testMutation.isPending && testMutation.variables === acc.id}
                     onClick={() => testMutation.mutate(acc.id)}
                   >
                     <SyncIcon sx={{ fontSize: 14, mr: 0.5 }} />
-                    Test
+                    Test Login
                   </NeoButton>
                   <NeoButton
                     size="sm"
                     variant="secondary"
+                    aria-label={`Send test email from ${acc.label}`}
+                    title="Send a real test email message from this account"
                     onClick={() => {
                       setTestSendTarget(acc);
                       setTestSendTo(acc.emailAddress);
                     }}
                   >
                     <SendIcon sx={{ fontSize: 14, mr: 0.5 }} />
-                    Send Test
+                    Send Test Email
                   </NeoButton>
-                  <NeoButton size="sm" variant="secondary" onClick={() => openEdit(acc)}>
+                  <NeoButton
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Edit ${acc.label}`}
+                    title={`Edit ${acc.label}`}
+                    onClick={() => openEdit(acc)}
+                  >
                     <EditIcon sx={{ fontSize: 14 }} />
                   </NeoButton>
                   <NeoButton
                     size="sm"
                     variant="destructive"
+                    aria-label={`Remove ${acc.label}`}
+                    title={`Remove ${acc.label}`}
                     onClick={() => {
                       if (confirm(`Remove email account "${acc.label}"?`)) deleteMutation.mutate(acc.id);
                     }}
@@ -500,8 +510,9 @@ export default function EmailAccounts() {
               </h2>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setModalOpen(false)}
-                style={{ border: `2px solid ${color.ink}`, background: color.white, width: 32, height: 32, display: "grid", placeItems: "center", cursor: "pointer" }}
+                style={{ border: `2px solid ${color.ink}`, background: color.white, width: 32, height: 32, display: "grid", placeItems: "center", cursor: "pointer", color: color.ink }}
               >
                 <CloseIcon sx={{ fontSize: 18 }} />
               </button>
