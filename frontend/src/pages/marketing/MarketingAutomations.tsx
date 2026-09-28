@@ -195,10 +195,7 @@ export default function MarketingAutomations() {
       <div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.5px", textTransform: "uppercase", color: color.ink60 }}>
-              AUTOMATION / WORKFLOWS
-            </p>
-            <h1 style={{ margin: "2px 0 0", fontFamily: font.head, fontSize: 30, color: color.ink }}>
+            <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 30, color: color.ink }}>
               AUTOMATIONS
             </h1>
           </div>
@@ -236,16 +233,49 @@ export default function MarketingAutomations() {
         </p>
       </div>
 
-      {/* KPI Strip */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
-        {[
-          { label: "Active Flows", value: `${summary?.activeAutomations ?? 0} / ${summary?.totalAutomations ?? 0}`, bg: color.green },
-          { label: "Enrolled Leads", value: summary?.totalEnrolled ?? 0, bg: color.white },
-          { label: "Running / Queued", value: summary?.totalRunning ?? 0, bg: color.yellow },
-          { label: "Steps Executed", value: summary?.totalStepsExecuted ?? 0, bg: color.blue },
-          { label: "Completed", value: summary?.totalCompleted ?? 0, bg: color.green },
-          { label: "Failed", value: summary?.totalFailed ?? 0, bg: color.pink },
-        ].map((kpi) => {
+      {/* KPI Strip: max 3-4 cards per row on desktop (minmax 210px) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+        {(() => {
+          const totalEnrolled = summary?.totalEnrolled ?? 0;
+          const uniqueEnrolled = summary?.uniqueEnrolled ?? totalEnrolled;
+          const totalRunning = summary?.totalRunning ?? 0;
+          const inactiveQueued = summary?.totalInactiveQueued ?? 0;
+          return [
+            {
+              label: "Active Flows",
+              value: `${summary?.activeAutomations ?? 0} / ${summary?.totalAutomations ?? 0}`,
+              sub: summary?.pausedAutomations ? `${summary.pausedAutomations} paused` : undefined,
+              bg: color.green,
+            },
+            {
+              label: "Enrolled Leads",
+              value: uniqueEnrolled.toLocaleString(),
+              sub: uniqueEnrolled !== totalEnrolled ? `${totalEnrolled.toLocaleString()} total across flows` : undefined,
+              bg: color.white,
+            },
+            {
+              label: "Running Now",
+              value: totalRunning.toLocaleString(),
+              sub: inactiveQueued > 0 ? `${inactiveQueued.toLocaleString()} queued in inactive flows` : undefined,
+              bg: color.yellow,
+            },
+            {
+              label: "Steps Executed",
+              value: (summary?.totalStepsExecuted ?? 0).toLocaleString(),
+              bg: color.blue,
+            },
+            {
+              label: "Completed",
+              value: (summary?.totalCompleted ?? 0).toLocaleString(),
+              bg: color.green,
+            },
+            {
+              label: "Failed",
+              value: (summary?.totalFailed ?? 0).toLocaleString(),
+              bg: color.pink,
+            },
+          ];
+        })().map((kpi) => {
           const isAccent = kpi.bg !== color.white;
           return (
             <div
@@ -255,14 +285,22 @@ export default function MarketingAutomations() {
                 background: kpi.bg,
                 boxShadow: shadow.sm,
                 padding: "12px 14px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
               }}
             >
               <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.4px", textTransform: "uppercase", color: isAccent ? color.ink : color.ink60 }}>
                 {kpi.label}
               </div>
-              <div style={{ fontFamily: font.head, fontSize: 26, color: color.ink, marginTop: 2 }}>
+              <div style={{ fontFamily: font.head, fontSize: 26, color: color.ink, fontVariantNumeric: "tabular-nums" }}>
                 {kpi.value}
               </div>
+              {kpi.sub && (
+                <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink, opacity: 0.78 }}>
+                  {kpi.sub}
+                </div>
+              )}
             </div>
           );
         })}
@@ -323,8 +361,9 @@ export default function MarketingAutomations() {
           <span>{banner.text}</span>
           <button
             type="button"
+            aria-label="Dismiss notification"
             onClick={() => setBanner(null)}
-            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700 }}
+            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}
           >
             ✕
           </button>
@@ -373,7 +412,10 @@ export default function MarketingAutomations() {
           {items.map((auto: Automation) => {
             const st = STATUS_STYLE[auto.status] ?? STATUS_STYLE.draft;
             const enrolled = auto.stats?.total ?? 0;
-            const running = (auto.stats?.pending ?? 0) + (auto.stats?.waiting ?? 0) + (auto.stats?.active ?? 0);
+            const rawQueued = (auto.stats?.pending ?? 0) + (auto.stats?.waiting ?? 0) + (auto.stats?.active ?? 0);
+            const isFlowActive = auto.status === "active";
+            const running = isFlowActive ? rawQueued : 0;
+            const queuedInactive = isFlowActive ? 0 : rawQueued;
             const completed = auto.stats?.completed ?? 0;
             const failed = auto.stats?.failed ?? 0;
             const replied = auto.stats?.replied ?? 0;
@@ -386,25 +428,29 @@ export default function MarketingAutomations() {
 
             const keyStats = [
               { label: "Enrolled", val: enrolled },
-              { label: "Running", val: running },
+              isFlowActive
+                ? { label: "Running", val: running }
+                : { label: "Queued", val: queuedInactive },
               { label: "Done", val: completed },
               { label: "Failed", val: failed },
               ...(showEmail ? [{ label: "Replied", val: replied }] : []),
             ];
 
             const statsTooltip = [
-              `Enrolled: ${enrolled}`,
-              `Running: ${running}`,
-              `Steps executed: ${auto.stats?.stepsExecuted ?? 0}`,
-              `Enriched: ${auto.stats?.stepsEnriched ?? 0}`,
-              `Completed: ${completed}`,
-              `Failed: ${failed}`,
-              `Suppressed: ${auto.stats?.suppressed ?? 0}`,
+              `Enrolled: ${enrolled.toLocaleString()}`,
+              isFlowActive
+                ? `Running: ${running.toLocaleString()}`
+                : `Queued (flow ${auto.status}): ${queuedInactive.toLocaleString()}`,
+              `Steps executed: ${(auto.stats?.stepsExecuted ?? 0).toLocaleString()}`,
+              `Enriched: ${(auto.stats?.stepsEnriched ?? 0).toLocaleString()}`,
+              `Completed: ${completed.toLocaleString()}`,
+              `Failed: ${failed.toLocaleString()}`,
+              `Suppressed: ${(auto.stats?.suppressed ?? 0).toLocaleString()}`,
               ...(showEmail
                 ? [
-                    `Sent: ${auto.stats?.emailsSent ?? 0}`,
-                    `Replied: ${replied}`,
-                    `Bounced: ${auto.stats?.bounced ?? 0}`,
+                    `Sent: ${(auto.stats?.emailsSent ?? 0).toLocaleString()}`,
+                    `Replied: ${replied.toLocaleString()}`,
+                    `Bounced: ${(auto.stats?.bounced ?? 0).toLocaleString()}`,
                   ]
                 : []),
             ].join(" · ");
@@ -595,7 +641,7 @@ export default function MarketingAutomations() {
                             opacity: stat.val > 0 ? 1 : 0.45,
                           }}
                         >
-                          {stat.val}
+                          {stat.val.toLocaleString()}
                         </span>
                         <span
                           style={{
@@ -616,38 +662,39 @@ export default function MarketingAutomations() {
 
                   {/* Right: compact actions (icon-first) */}
                   <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-                    <CardActionButton variant="primary" title="Open workflow editor" onClick={() => navigate(`/automations/${auto.id}/editor`)}>
+                    <CardActionButton variant="primary" title="Open workflow editor" ariaLabel={`Edit ${auto.name}`} onClick={() => navigate(`/automations/${auto.id}/editor`)}>
                       <AccountTreeIcon sx={{ fontSize: 13 }} />
                       Edit
                     </CardActionButton>
                     {(auto.status === "draft" || auto.status === "stopped" || auto.status === "completed") && (
-                      <CardActionButton iconOnly title="Start automation" onClick={() => actionMutation.mutate({ id: auto.id, action: "start" })}>
+                      <CardActionButton iconOnly title="Start automation" ariaLabel={`Start ${auto.name}`} onClick={() => actionMutation.mutate({ id: auto.id, action: "start" })}>
                         <PlayArrowIcon sx={{ fontSize: 15 }} />
                       </CardActionButton>
                     )}
                     {auto.status === "active" && (
                       <>
-                        <CardActionButton iconOnly title="Run now" onClick={() => actionMutation.mutate({ id: auto.id, action: "run" })}>
+                        <CardActionButton iconOnly title="Run now" ariaLabel={`Run ${auto.name} now`} onClick={() => actionMutation.mutate({ id: auto.id, action: "run" })}>
                           <RefreshIcon sx={{ fontSize: 14 }} />
                         </CardActionButton>
-                        <CardActionButton iconOnly title="Pause automation" onClick={() => actionMutation.mutate({ id: auto.id, action: "pause" })}>
+                        <CardActionButton iconOnly title="Pause automation" ariaLabel={`Pause ${auto.name}`} onClick={() => actionMutation.mutate({ id: auto.id, action: "pause" })}>
                           <PauseIcon sx={{ fontSize: 14 }} />
                         </CardActionButton>
                       </>
                     )}
                     {auto.status === "paused" && (
-                      <CardActionButton iconOnly title="Resume automation" onClick={() => actionMutation.mutate({ id: auto.id, action: "resume" })}>
+                      <CardActionButton iconOnly title="Resume automation" ariaLabel={`Resume ${auto.name}`} onClick={() => actionMutation.mutate({ id: auto.id, action: "resume" })}>
                         <PlayArrowIcon sx={{ fontSize: 15 }} />
                       </CardActionButton>
                     )}
                     {(auto.status === "active" || auto.status === "paused") && (
-                      <CardActionButton iconOnly variant="destructive" title="Stop automation" onClick={() => actionMutation.mutate({ id: auto.id, action: "stop" })}>
+                      <CardActionButton iconOnly variant="destructive" title="Stop automation" ariaLabel={`Stop ${auto.name}`} onClick={() => actionMutation.mutate({ id: auto.id, action: "stop" })}>
                         <StopIcon sx={{ fontSize: 14 }} />
                       </CardActionButton>
                     )}
                     <CardActionButton
                       iconOnly
                       title="Duplicate automation"
+                      ariaLabel={`Duplicate ${auto.name}`}
                       onClick={() => actionMutation.mutate({ id: auto.id, action: "dup" })}
                     >
                       <ContentCopyIcon sx={{ fontSize: 13 }} />
@@ -656,6 +703,7 @@ export default function MarketingAutomations() {
                       iconOnly
                       variant="destructive"
                       title="Delete automation"
+                      ariaLabel={`Delete ${auto.name}`}
                       onClick={() => {
                         if (confirm(`Delete automation "${auto.name}" and all its run logs?`)) {
                           actionMutation.mutate({ id: auto.id, action: "del" });
@@ -710,8 +758,9 @@ export default function MarketingAutomations() {
               </h2>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setCreateOpen(false)}
-                style={{ border: `2px solid ${color.ink}`, background: color.white, width: 32, height: 32, display: "grid", placeItems: "center", cursor: "pointer" }}
+                style={{ border: `2px solid ${color.ink}`, background: color.white, width: 32, height: 32, display: "grid", placeItems: "center", cursor: "pointer", color: color.ink }}
               >
                 <CloseIcon sx={{ fontSize: 18 }} />
               </button>

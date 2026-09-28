@@ -46,13 +46,14 @@ import type {
   SendWindow,
   SimulationResponse,
 } from "../../types";
-import { color, font, scrim } from "../../theme/neobrutalist";
+import { color, font, scrim, textColor } from "../../theme/neobrutalist";
 import { automationNodeTypes, DEFAULT_BATCH_BY_TYPE, type RenderNodeData } from "../../components/marketing/AutomationNodes";
 import { getRulesForParents } from "../../components/marketing/conditionCatalog";
 import NodeInspector from "../../components/marketing/NodeInspector";
 import NodePalette from "../../components/marketing/NodePalette";
 import RunsTab from "../../components/marketing/RunsTab";
 import SettingsTab from "../../components/marketing/SettingsTab";
+import TasksListView from "../../components/marketing/TasksListView";
 import NeoButton from "../../components/neo/NeoButton";
 import { SkeletonCard } from "../../components/neo/Skeleton";
 
@@ -67,6 +68,58 @@ function defaultDataForType(type: AutomationNodeType): AutomationNodeData {
   switch (type) {
     case "start":
       return { label: "Lead Set Trigger" };
+    case "schedule_trigger":
+      return {
+        label: "Schedule Trigger",
+        cronExpression: "0 9 * * 1",
+        timezone: "",
+        filterRule: "all",
+        filterValue: "",
+        batchLimit: 500,
+        allowReenroll: true,
+        runOnActivate: false,
+      };
+    case "send_whatsapp":
+      return {
+        label: "Send WhatsApp",
+        provider: "auto",
+        messageMode: "text",
+        bodyText: "",
+        templateLang: "en_US",
+        fallbackMobile: true,
+        fallbackPhone: true,
+      };
+    case "social_dm":
+      return {
+        label: "Social DM / Task",
+        dmMode: "api_with_task_fallback",
+        platform: "auto",
+        provider: "auto",
+        taskTitle: "DM {{name}}",
+        messageText: "",
+        dueInDays: 1,
+        skipIfNoProfileUrl: true,
+      };
+    case "sheets_append":
+      return {
+        label: "Sheets / Airtable",
+        provider: "google_sheets",
+        spreadsheetId: "",
+        sheetTab: "Sheet1",
+        airtableBaseId: "",
+        airtableTableName: "",
+        dedupeByField: "none",
+        updateOnDuplicate: false,
+        createHeadersIfEmpty: true,
+      };
+    case "lead_score_op":
+      return {
+        label: "Lead Score Op",
+        operation: "add",
+        points: 10,
+        reason: "",
+        dedupePerNode: true,
+      };
     case "send_gmail":
       return { label: "Send Gmail", subject: "", bodyText: "", bodyHtml: "", replyInThread: false };
     case "send_smtp":
@@ -78,9 +131,22 @@ function defaultDataForType(type: AutomationNodeType): AutomationNodeData {
     case "ab_split":
       return { label: "A/B Split", variantAPercent: 50 };
     case "webhook":
-      return { label: "Webhook", url: "", method: "POST", headersJson: "", bodyJson: "" };
+      return {
+        label: "Webhook",
+        url: "",
+        method: "POST",
+        headersJson: "",
+        bodyJson: "",
+        timeoutSeconds: 12,
+        overwrite: true,
+      };
     case "find_website":
-      return { label: "Find Website", overwrite: false };
+      return {
+        label: "Find Website",
+        overwrite: false,
+        replaceDirectoryUrls: true,
+        useSearchApiFallback: true,
+      };
     case "deep_crawl":
       return { label: "Deep Site Crawl", maxPages: 10, overwrite: false };
     case "registry_lookup":
@@ -92,23 +158,48 @@ function defaultDataForType(type: AutomationNodeType): AutomationNodeData {
     case "waterfall_enrich":
       return { label: "Waterfall API", onlyIfMissingOrGeneric: true };
     case "check_generic_email":
-      return { label: "Generic Email?" };
+      return { label: "Generic Email?", checkMode: "any_personal", promotePersonalEmail: true };
     case "verify_email_mx":
-      return { label: "Verify MX" };
+      return {
+        label: "Verify MX",
+        mxCheckMode: "any_valid",
+        promoteValidEmail: true,
+        rejectDisposable: true,
+        failOpenOnTimeout: true,
+      };
     case "tech_fingerprint":
-      return { label: "Tech Stack" };
+      return { label: "Tech Stack", overwrite: false };
     case "site_audit":
       return { label: "Site Audit", slowThresholdMs: 2500, addIssueTags: true, appendIssuesToPainPoints: false };
     case "clean_data":
-      return { label: "Clean Data", stripLegalSuffixes: true, titleCaseCity: true, normalizeWebsite: true, normalizePhones: true };
+      return {
+        label: "Clean Data",
+        stripLegalSuffixes: true,
+        titleCaseCity: true,
+        normalizeWebsite: true,
+        normalizePhones: true,
+        normalizeEmails: true,
+      };
     case "ai_icebreaker":
-      return { label: "AI Icebreaker", overwrite: false };
+      return {
+        label: "AI Icebreaker",
+        overwrite: false,
+        model: "claude-haiku-4-5-20251001",
+        tone: "conversational",
+        customInstructions: "",
+      };
     case "ai_qualifier":
-      return { label: "AI Qualifier", criteria: "" };
+      return {
+        label: "AI Qualifier",
+        criteria: "",
+        model: "claude-haiku-4-5-20251001",
+        applyAiTags: true,
+        failOpenOnError: false,
+      };
     case "move_to_lead_set":
       return { label: "Move to Set", targetLeadSetId: "", removeFromSource: false };
     case "push_crm":
-      return { label: "Push to CRM", provider: "hubspot" };
+      return { label: "Push to CRM", provider: "hubspot", skipIfAlreadySynced: true };
     case "update_lead":
       return { label: "Update Lead", setStatus: "", addTags: [], removeTags: [], setSuppressed: null };
     case "stop":
@@ -277,9 +368,9 @@ function toFlowEdge(edge: AutomationGraphEdge): Edge {
   const handle = edge.sourceHandle ?? undefined;
   const stroke =
     handle === "true"
-      ? "#15803d"
+      ? "var(--text-green)"
       : handle === "false"
-        ? "#be123c"
+        ? "var(--text-pink)"
         : handle === "a"
           ? color.blue
           : handle === "b"
@@ -315,7 +406,7 @@ function EditorInner() {
   const rf = useReactFlow();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
-  const [tab, setTab] = useState<"canvas" | "runs" | "settings">("canvas");
+  const [tab, setTab] = useState<"canvas" | "runs" | "tasks" | "settings">("canvas");
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -442,7 +533,15 @@ function EditorInner() {
           _count: nodeCounts[n.id] ?? 0,
           _hasError: errorNodeIds.has(n.id),
           _runtime: nodeRuntime[n.id],
-          _accountLabel: base.accountId ? accMap.get(String(base.accountId)) : undefined,
+          _accountLabel: (() => {
+            const firstId =
+              Array.isArray(base.accountIds) && base.accountIds.length > 0
+                ? String(base.accountIds[0])
+                : base.accountId
+                  ? String(base.accountId)
+                  : "";
+            return firstId ? accMap.get(firstId) : undefined;
+          })(),
           _leadSetLabel: lsObj ? `${lsObj.name} (${lsObj.leadsCount} leads)` : undefined,
           _targetSetLabel: base.targetLeadSetId ? lsMap.get(String(base.targetLeadSetId)) : undefined,
         },
@@ -682,7 +781,7 @@ function EditorInner() {
       type,
       position: { x: 0, y: 0 },
       data: {
-        ...DEFAULT_BATCH_BY_TYPE[type],
+        ...(type === "start" || type === "schedule_trigger" ? {} : DEFAULT_BATCH_BY_TYPE[type]),
         ...defaultDataForType(type),
       },
     });
@@ -702,7 +801,7 @@ function EditorInner() {
           data: dataOverride
             ? { ...dataOverride }
             : {
-                ...DEFAULT_BATCH_BY_TYPE[type],
+                ...(type === "start" || type === "schedule_trigger" ? {} : DEFAULT_BATCH_BY_TYPE[type]),
                 ...defaultDataForType(type),
               },
         },
@@ -838,16 +937,16 @@ function EditorInner() {
     );
   }
 
-  const statusBg =
+  const statusColor =
     automation.status === "active"
-      ? color.green
+      ? textColor.green
       : automation.status === "paused"
-        ? color.yellow
+        ? textColor.orange
         : automation.status === "stopped"
-          ? color.pink
+          ? textColor.pink
           : automation.status === "completed"
-            ? color.blue
-            : color.sand;
+            ? textColor.blue
+            : color.ink60;
 
   const tbBtn = (opts?: {
     active?: boolean;
@@ -897,21 +996,19 @@ function EditorInner() {
       <div
         style={{
           height: 46,
-          borderBottom: `3px solid ${color.ink}`,
-          background: color.white,
+          background: `linear-gradient(${color.ink}, ${color.ink}) bottom / 100% 3px no-repeat, ${color.white}`,
           padding: "0 12px",
-          display: "flex",
-          flexWrap: "nowrap",
+          display: "grid",
+          gridTemplateColumns: "1fr auto 1fr",
           alignItems: "center",
-          justifyContent: "space-between",
           gap: 10,
           flexShrink: 0,
           overflowX: "auto",
           boxSizing: "border-box",
         }}
       >
-        {/* Left: back + name + status dot */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: "1 1 auto" }}>
+        {/* Left: back + name + status tag */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, justifySelf: "start", maxWidth: "100%" }}>
           <button
             type="button"
             onClick={() => navigate("/automations")}
@@ -921,73 +1018,148 @@ function EditorInner() {
           >
             <ArrowBackIcon sx={{ fontSize: 14 }} />
           </button>
-          <input
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setDirty(true);
-            }}
-            title={name}
-            style={{
-              fontFamily: font.head,
-              fontSize: 14,
-              color: color.ink,
-              border: "none",
-              background: "transparent",
-              padding: "2px 4px",
-              minWidth: 100,
-              maxWidth: 220,
-              width: "100%",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              outline: "none",
-            }}
-          />
-          <span
-            title={`Status: ${automation.status}`}
-            aria-label={`Status: ${automation.status}`}
-            style={{
-              width: 9,
-              height: 9,
-              borderRadius: "50%",
-              background: statusBg,
-              border: `1.5px solid ${color.ink}`,
-              flexShrink: 0,
-            }}
-          />
-          {dirty && (
-            <span
-              title="Unsaved changes"
+          <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flex: "0 1 auto" }}>
+            <div
               style={{
-                width: 7,
-                height: 7,
-                borderRadius: "50%",
-                background: color.orange,
+                position: "relative",
+                display: "inline-flex",
+                alignItems: "center",
+                height: 26,
+                minWidth: 0,
+                maxWidth: 260,
+                flex: "0 1 auto",
+                overflow: "hidden",
+                fontFamily: font.head,
+                fontSize: 14,
+                fontWeight: 400,
+                lineHeight: 1,
+                letterSpacing: "normal",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  display: "block",
+                  visibility: "hidden",
+                  whiteSpace: "pre",
+                  padding: "0 2px 0 4px",
+                  pointerEvents: "none",
+                }}
+              >
+                {name || "Untitled"}
+              </span>
+              <input
+                size={1}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setDirty(true);
+                }}
+                title={name}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  minWidth: 0,
+                  boxSizing: "border-box",
+                  font: "inherit",
+                  color: color.ink,
+                  border: "none",
+                  background: "transparent",
+                  padding: "0 2px 0 4px",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  outline: "none",
+                }}
+              />
+            </div>
+            <span
+              title={`Status: ${automation.status}${dirty ? " (unsaved changes)" : ""}`}
+              aria-label={`Status: ${automation.status}${dirty ? ", unsaved changes" : ""}`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                height: 26,
+                color: statusColor,
+                fontFamily: font.body,
+                fontWeight: 700,
+                fontSize: 10.5,
+                lineHeight: 1,
+                letterSpacing: "0.45px",
+                textTransform: "uppercase",
+                whiteSpace: "nowrap",
                 flexShrink: 0,
               }}
-            />
-          )}
+            >
+              {automation.status}
+            </span>
+          </div>
         </div>
 
-        {/* Center: compact mode tabs */}
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-          {(["canvas", "runs", "settings"] as const).map((t) => {
+        {/* Center: connected folder tabs */}
+        <div
+          role="tablist"
+          aria-label="Editor views"
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifySelf: "center",
+            height: "100%",
+            gap: 2,
+            flexShrink: 0,
+          }}
+        >
+          {(["canvas", "runs", "tasks", "settings"] as const).map((t) => {
             const runCount = automation.stats?.total ?? 0;
+            const active = tab === t;
             return (
               <button
                 key={t}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(t)}
-                style={tbBtn({ active: tab === t })}
+                style={{
+                  height: 36,
+                  padding: "0 14px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderTop: `3px solid ${active ? color.ink : "transparent"}`,
+                  borderLeft: `3px solid ${active ? color.ink : "transparent"}`,
+                  borderRight: `3px solid ${active ? color.ink : "transparent"}`,
+                  borderBottom: `3px solid ${active ? color.bg : "transparent"}`,
+                  background: active ? color.bg : "transparent",
+                  color: active ? color.ink : color.ink60,
+                  fontFamily: font.body,
+                  fontWeight: 700,
+                  fontSize: 10.5,
+                  lineHeight: 1,
+                  letterSpacing: "0.45px",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  boxSizing: "border-box",
+                  transition: "color 120ms ease, background 120ms ease",
+                }}
               >
-                {t === "canvas" ? "Canvas" : t === "runs" ? (runCount > 0 ? `Runs (${runCount})` : "Runs") : "Settings"}
+                {t === "canvas"
+                  ? "Canvas"
+                  : t === "runs"
+                    ? runCount > 0
+                      ? `Runs (${runCount})`
+                      : "Runs"
+                    : t === "tasks"
+                      ? "Tasks"
+                      : "Settings"}
               </button>
             );
           })}
         </div>
 
         {/* Right: compact icon tools & actions */}
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", justifySelf: "end", gap: 4, flexShrink: 0 }}>
           {tab === "canvas" && (
             <>
               <button
@@ -1190,7 +1362,7 @@ function EditorInner() {
               proOptions={{ hideAttribution: true }}
               style={{ background: color.bg }}
             >
-              <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} color="#c5bca3" />
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} color="var(--canvas-dot)" />
               <Controls />
             </ReactFlow>
           </div>
@@ -1236,6 +1408,10 @@ function EditorInner() {
         </div>
       ) : tab === "runs" ? (
         <RunsTab automation={automation} />
+      ) : tab === "tasks" ? (
+        <div style={{ padding: 20, overflowY: "auto", flex: 1 }}>
+          <TasksListView automationId={automation.id} />
+        </div>
       ) : (
         <SettingsTab
           name={name}
