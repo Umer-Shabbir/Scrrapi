@@ -32,6 +32,8 @@ class User(AppBase):
     # stops seeding a second one by hand.
     role: Mapped[str] = mapped_column(String(20), default="viewer")  # owner | operator | viewer
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set permanently by remove_member so enable_member cannot resurrect a removed user.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Touched on every successful authenticated request (see
     # app.api.deps.get_current_user) -- backs the member table's "last seen"
     # column ("Online now" within the last 2 minutes, else relative time).

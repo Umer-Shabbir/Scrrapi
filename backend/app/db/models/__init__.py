@@ -12,6 +12,7 @@ from app.db.models.marketing import (
     EmailAccount,
     EmailTemplate,
     FollowUpTask,
+    SocialAccount,
 )
 from app.db.models.proxy import Proxy
 from app.db.models.result import Result, ResultHistory
@@ -38,6 +39,7 @@ __all__ = [
     "AutomationNodeQueue",
     "AutomationStepLog",
     "FollowUpTask",
+    "SocialAccount",
     "Schedule",
     "Result",
     "ResultHistory",

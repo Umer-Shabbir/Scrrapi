@@ -67,6 +67,9 @@ class Result(AppBase):
     tiktok: Mapped[str | None] = mapped_column(String(SOCIAL_COLUMN_CHARS), nullable=True)
     whatsapp: Mapped[str | None] = mapped_column(String(SOCIAL_COLUMN_CHARS), nullable=True)
     other_socials: Mapped[str | None] = mapped_column(String(OTHER_SOCIALS_CHARS), nullable=True)
+    # Structured profile enrichment captured by facebook_scraper / instagram_scraper /
+    # linkedin_scraper automation nodes, keyed by platform name.
+    social_enrichment_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     scraped_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
@@ -138,7 +141,9 @@ class ResultHistory(AppBase):
     __tablename__ = "result_history"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    result_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("results.id"), index=True)
+    result_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("results.id", ondelete="CASCADE"), index=True
+    )
     field: Mapped[str] = mapped_column(String(40))
     old_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
     new_value: Mapped[str | None] = mapped_column(String(500), nullable=True)

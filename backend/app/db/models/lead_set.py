@@ -44,7 +44,9 @@ class LeadSetMember(AppBase):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     lead_set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lead_sets.id"), index=True)
-    result_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("results.id"), index=True)
+    result_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("results.id", ondelete="CASCADE"), index=True
+    )
     # Deterministic normalized business identity computed via
     # app.core.lead_identity.compute_dedupe_key. Guarantees strict dedupe
     # within each Set even across concurrent requests or multiple jobs.

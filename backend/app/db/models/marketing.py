@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -55,6 +56,9 @@ MESSAGE_STATUSES = ("sent", "failed", "replied", "bounced")
 MESSAGE_CHANNELS = ("email", "whatsapp")
 TASK_STATUSES = ("open", "done", "skipped")
 TASK_PLATFORMS = ("linkedin", "instagram", "facebook", "twitter", "other")
+
+SOCIAL_ACCOUNT_PLATFORMS = ("facebook", "instagram", "linkedin")
+SOCIAL_ACCOUNT_STATUSES = ("connected", "needs_reauth", "rate_limited", "error", "disabled")
 
 DEFAULT_SEND_WINDOW: dict = {
     "enabled": False,
@@ -205,6 +209,26 @@ class AutomationEnrollment(AppBase):
 
 class AutomationMessage(AppBase):
     __tablename__ = "automation_messages"
+    __table_args__ = (
+        Index(
+            "uq_auto_msg_enrollment_dir_provider_id",
+            "enrollment_id",
+            "direction",
+            "provider_message_id",
+            unique=True,
+            postgresql_where=text("provider_message_id IS NOT NULL"),
+            sqlite_where=text("provider_message_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_auto_msg_enrollment_dir_rfc_id",
+            "enrollment_id",
+            "direction",
+            "rfc_message_id",
+            unique=True,
+            postgresql_where=text("rfc_message_id IS NOT NULL"),
+            sqlite_where=text("rfc_message_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     automation_id: Mapped[uuid.UUID] = mapped_column(
@@ -352,4 +376,39 @@ class FollowUpTask(AppBase):
     )
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class SocialAccount(AppBase):
+    """Authenticated browser session store for Facebook, Instagram, and LinkedIn scrapers.
+
+    Stores Fernet-encrypted Playwright `storage_state` JSON only (never passwords).
+    Kept separate from `email_accounts` so SMTP/IMAP/warmup/reply polling are unaffected.
+    """
+
+    __tablename__ = "social_accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20), index=True)  # facebook | instagram | linkedin
+    label: Mapped[str] = mapped_column(String(255))
+    account_handle: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    profile_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), default="connected", server_default="connected", index=True
+    )
+    # Fernet-encrypted JSON payload containing Playwright storage_state (cookies + origins).
+    session_encrypted: Mapped[str] = mapped_column(Text)
+
+    daily_scrape_limit: Mapped[int] = mapped_column(Integer, default=25, server_default="25")
+    min_interval_s: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
+    scraped_today_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    scraped_today_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    last_scraped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
