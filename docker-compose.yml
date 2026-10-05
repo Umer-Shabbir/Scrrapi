@@ -11,9 +11,9 @@
 # over dotenv values in pydantic-settings.
 
 x-backend-env: &backend-env
-  APP_DB_URL: postgresql+psycopg://leadgen:leadgen@app_db:5432/leadgen_app
-  GEO_DB_URL: postgresql+psycopg://leadgen:leadgen@geo_db:5432/leadgen_geo
-  REDIS_URL: redis://redis:6379/0
+  APP_DB_URL: postgresql+psycopg://${POSTGRES_USER:-leadgen}:${POSTGRES_PASSWORD:-leadgen_dev_password}@app_db:5432/leadgen_app
+  GEO_DB_URL: postgresql+psycopg://${POSTGRES_USER:-leadgen}:${POSTGRES_PASSWORD:-leadgen_dev_password}@geo_db:5432/leadgen_geo
+  REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_password}@redis:6379/0
   EXPORT_DIR: /app/exports
   LOG_FORMAT: json
 
@@ -29,13 +29,13 @@ services:
   app_db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: leadgen
-      POSTGRES_PASSWORD: leadgen
+      POSTGRES_USER: ${POSTGRES_USER:-leadgen}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-leadgen_dev_password}
       POSTGRES_DB: leadgen_app
-    ports: ["5434:5432"]
+    ports: ["127.0.0.1:5434:5432"]
     volumes: ["app_db_data:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U leadgen -d leadgen_app"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-leadgen} -d leadgen_app"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -43,20 +43,23 @@ services:
   geo_db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: leadgen
-      POSTGRES_PASSWORD: leadgen
+      POSTGRES_USER: ${POSTGRES_USER:-leadgen}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-leadgen_dev_password}
       POSTGRES_DB: leadgen_geo
-    ports: ["5433:5432"]
+    ports: ["127.0.0.1:5433:5432"]
     volumes: ["geo_db_data:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U leadgen -d leadgen_geo"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-leadgen} -d leadgen_geo"]
       interval: 5s
       timeout: 5s
       retries: 12
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-redis_dev_password}"]
+    ports: ["127.0.0.1:6379:6379"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-redis_dev_password}
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
