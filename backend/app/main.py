@@ -22,6 +22,7 @@ from app.api.routers import (
     marketing_extensions,
     proxies,
     schedules,
+    social_accounts,
     suppression,
     system,
     team,
@@ -31,6 +32,7 @@ from app.api.routers import (
 from app.api.routers import settings as settings_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.rate_limit_middleware import RateLimitMiddleware
 
 settings = get_settings()
 
@@ -44,6 +46,7 @@ app = FastAPI(
     version="0.1.0",
 )
 
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -58,6 +61,9 @@ app.include_router(lead_sets.router, prefix="/api/lead-sets", tags=["lead-sets"]
 app.include_router(marketing.router, prefix="/api/marketing", tags=["marketing"])
 app.include_router(
     marketing_extensions.router, prefix="/api/marketing", tags=["marketing-extensions"]
+)
+app.include_router(
+    social_accounts.router, prefix="/api/marketing", tags=["social-accounts"]
 )
 app.include_router(locations.router, prefix="/api/geo", tags=["locations"])
 app.include_router(categories.router, prefix="/api/categories", tags=["categories"])

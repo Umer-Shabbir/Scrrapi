@@ -4,6 +4,8 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
+import time
 
 from celery import Celery
 from celery.signals import setup_logging as setup_logging_signal
@@ -99,6 +101,52 @@ def _configure_worker_logging(**_kwargs: object) -> None:
 
 
 @worker_process_init_signal.connect
+def _dispose_db_pools_on_fork(**_kwargs: object) -> None:
+    """Dispose inherited SQLAlchemy connection pools after prefork so child
+    workers never share sockets with the parent or sibling workers."""
+    try:
+        from app.db.session import app_engine, geo_engine
+
+        app_engine.dispose()
+        geo_engine.dispose()
+    except Exception:
+        logging.getLogger("app.worker").warning(
+            "failed to dispose DB engines on fork", exc_info=True
+        )
+
+
+def _acquire_once_per_boot_reap_guard(window_s: float = 30.0) -> bool:
+    """Best-effort guard so a 64-worker prefork burst only runs the orphan reaper once."""
+    marker = os.path.join(tempfile.gettempdir(), "leadgen_playwright_reap.lock")
+    now = time.time()
+    for _ in range(2):
+        try:
+            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(fd, str(os.getpid()).encode("ascii"))
+            finally:
+                os.close(fd)
+            return True
+        except FileExistsError:
+            try:
+                mtime = os.path.getmtime(marker)
+            except OSError:
+                continue
+            if (now - mtime) < window_s:
+                return False
+            # Stale marker: unlink once and retry atomic O_CREAT|O_EXCL.
+            try:
+                os.unlink(marker)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return False
+        except OSError:
+            return True
+    return False
+
+
+@worker_process_init_signal.connect
 def _reap_orphaned_playwright_drivers(**_kwargs: object) -> None:
     """Sweep leftover Playwright driver processes on worker startup.
 
@@ -114,6 +162,8 @@ def _reap_orphaned_playwright_drivers(**_kwargs: object) -> None:
     supervisor already swept orphans once before launching multiple workers.
     """
     if os.environ.get("REAP_ORPHANED_PLAYWRIGHT_ON_INIT", "1") == "0":
+        return
+    if not _acquire_once_per_boot_reap_guard():
         return
 
     logger = logging.getLogger("app.worker")

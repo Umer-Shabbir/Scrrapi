@@ -14,6 +14,20 @@ class Settings(BaseSettings):
     geo_db_url: str
     redis_url: str
 
+    # SQLAlchemy connection pool sizing (configurable per deployment/process).
+    # Conservative defaults avoid exhausting Postgres max_connections when
+    # running both the API process and prefork Celery workers.
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    geo_db_pool_size: int = 5
+    geo_db_max_overflow: int = 10
+
+    # API rate limiting middleware (Redis-backed with bounded in-memory fallback).
+    rate_limit_enabled: bool = True
+    rate_limit_default_per_min: int = 240
+    rate_limit_auth_per_min: int = 30
+    rate_limit_expensive_per_min: int = 20
+
     # Logging (11.2). `json` emits one JSON object per line for log shippers;
     # `text` is the human-readable form for local `uvicorn --reload` work.
     log_level: str = "INFO"
@@ -230,6 +244,13 @@ class Settings(BaseSettings):
     heyreach_campaign_id: str | None = None
     airtable_api_key: str | None = None
     google_sheets_credentials_json: str | None = None
+
+    # Social Account Sessions & Scraper Automation Nodes
+    social_interactive_login_enabled: bool = True
+    social_default_daily_limit: int = 25
+    social_default_min_interval_s: int = 90
+    social_scrape_timeout_ms: int = 25_000
+    social_login_timeout_s: int = 180
 
 
 @lru_cache
