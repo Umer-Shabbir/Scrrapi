@@ -30,7 +30,9 @@ tracks a host independently. Good enough at current concurrency -- move
 import asyncio
 import logging
 import random
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -80,19 +82,38 @@ class _HostState:
     cooldown_until: float = 0.0  # time.monotonic() deadline
 
 
+_MAX_TRACKED_HOSTS = 512
+
+
 @dataclass
 class RateLimitTracker:
     """Per-host cooldown bookkeeping. One instance per process (`get_tracker()`)."""
 
     base_cooldown_s: float
     max_cooldown_s: float
-    _hosts: dict[str, _HostState] = field(default_factory=dict)
+    max_hosts: int = _MAX_TRACKED_HOSTS
+    _hosts: OrderedDict[str, _HostState] = field(default_factory=OrderedDict)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def _evict_locked(self, now: float) -> None:
+        expired = [h for h, st in self._hosts.items() if st.cooldown_until <= now]
+        for h in expired:
+            self._hosts.pop(h, None)
+        while len(self._hosts) > self.max_hosts:
+            self._hosts.popitem(last=False)
 
     def cooldown_remaining(self, host: str) -> float:
-        state = self._hosts.get(host)
-        if state is None:
-            return 0.0
-        return max(0.0, state.cooldown_until - time.monotonic())
+        now = time.monotonic()
+        with self._lock:
+            state = self._hosts.get(host)
+            if state is None:
+                return 0.0
+            remaining = state.cooldown_until - now
+            if remaining <= 0:
+                self._hosts.pop(host, None)
+                return 0.0
+            self._hosts.move_to_end(host)
+            return remaining
 
     def raise_if_cooling_down(self, url: str) -> None:
         """Refuse a request to a host we already know is blocking us."""
@@ -111,20 +132,30 @@ class RateLimitTracker:
     ) -> float:
         """Escalate the host's cooldown. Returns the seconds to wait before retrying."""
         host = _host_of(url)
-        state = self._hosts.setdefault(host, _HostState())
-        state.consecutive += 1
+        now = time.monotonic()
+        with self._lock:
+            state = self._hosts.get(host)
+            if state is None:
+                state = _HostState()
+                self._hosts[host] = state
+            self._hosts.move_to_end(host)
+            state.consecutive += 1
 
-        cooldown = min(self.base_cooldown_s * (2 ** (state.consecutive - 1)), self.max_cooldown_s)
-        if retry_after is not None:
-            cooldown = max(cooldown, retry_after)
+            cooldown = min(
+                self.base_cooldown_s * (2 ** (state.consecutive - 1)), self.max_cooldown_s
+            )
+            if retry_after is not None:
+                cooldown = max(cooldown, retry_after)
 
-        state.cooldown_until = time.monotonic() + cooldown
+            state.cooldown_until = now + cooldown
+            consecutive = state.consecutive
+            self._evict_locked(now)
         logger.warning(
             "rate limited by host",
             extra={
                 "host": host,
                 "status": status,
-                "consecutive": state.consecutive,
+                "consecutive": consecutive,
                 "cooldown_s": round(cooldown, 1),
             },
         )
@@ -132,7 +163,8 @@ class RateLimitTracker:
 
     def record_success(self, url: str) -> None:
         """A clean load clears the host's escalation -- next block starts at `base`."""
-        self._hosts.pop(_host_of(url), None)
+        with self._lock:
+            self._hosts.pop(_host_of(url), None)
 
 
 @lru_cache

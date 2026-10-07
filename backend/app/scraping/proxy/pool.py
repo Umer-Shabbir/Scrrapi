@@ -18,6 +18,7 @@ own short connection.
 
 import asyncio
 import random
+import threading
 import time
 from functools import lru_cache
 from typing import Literal
@@ -25,6 +26,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from playwright.async_api import ProxySettings
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import AppSessionLocal
@@ -65,6 +67,7 @@ class ProxyPool:
         self.free_list_url = free_list_url
         self.free_list_ttl_s = free_list_ttl_s
 
+        self._lock = threading.Lock()
         self._list_index = 0
         self._free_cache: list[str] = []
         self._free_cached_at: float = 0.0
@@ -73,7 +76,7 @@ class ProxyPool:
         # cooling_until/block_count on the Proxy row itself.
         self._consecutive_blocks: dict[str, int] = {}
 
-    def get_proxy(self) -> str | None:
+    def get_proxy(self, *, db: Session | None = None) -> str | None:
         """Return the next proxy URL to use, or None for a direct connection.
 
         Never raises on a missing/unreachable source -- a misconfigured or
@@ -84,7 +87,7 @@ class ProxyPool:
             return _normalize(self.single_url)
 
         if self.mode == "list":
-            return self._get_from_db()
+            return self._get_from_db(db=db)
 
         if self.mode == "free":
             return self._get_from_free_list()
@@ -92,7 +95,12 @@ class ProxyPool:
         raise ValueError(f"Unknown proxy mode: {self.mode!r}")
 
     def record_outcome(
-        self, proxy_url: str | None, outcome: ProxyOutcome, *, latency_ms: int
+        self,
+        proxy_url: str | None,
+        outcome: ProxyOutcome,
+        *,
+        latency_ms: int,
+        db: Session | None = None,
     ) -> None:
         """Update the Proxy row's running counters after a request that used
         `proxy_url`. No-op for "single"/"free" modes or a direct connection
@@ -106,18 +114,21 @@ class ProxyPool:
         if host is None or port is None:
             return
 
-        db = AppSessionLocal()
+        own_db = db is None
+        session = db if db is not None else AppSessionLocal()
         try:
-            record_proxy_outcome(
-                db,
-                host,
-                port,
-                outcome,
-                latency_ms=latency_ms,
-                consecutive_blocks=self._consecutive_blocks,
-            )
+            with self._lock:
+                record_proxy_outcome(
+                    session,
+                    host,
+                    port,
+                    outcome,
+                    latency_ms=latency_ms,
+                    consecutive_blocks=self._consecutive_blocks,
+                )
         finally:
-            db.close()
+            if own_db:
+                session.close()
 
     async def delay(self, min_ms: int, max_ms: int) -> None:
         """Sleep a random duration in [min_ms, max_ms] before/between requests."""
@@ -127,33 +138,41 @@ class ProxyPool:
 
     # -- list mode (DB-backed) ----------------------------------------------
 
-    def _get_from_db(self) -> str | None:
-        db = AppSessionLocal()
+    def _get_from_db(self, *, db: Session | None = None) -> str | None:
+        own_db = db is None
+        session = db if db is not None else AppSessionLocal()
         try:
-            reactivate_cooled_proxies(db)
-            row = select_active_proxy(db, self._list_index)
+            reactivate_cooled_proxies(session)
+            with self._lock:
+                idx = self._list_index
+            row = select_active_proxy(session, idx)
             if row is None:
                 return None
-            self._list_index += 1
+            with self._lock:
+                self._list_index += 1
             return row.url()
         finally:
-            db.close()
+            if own_db:
+                session.close()
 
     # -- free mode -----------------------------------------------------------
 
     def _get_from_free_list(self) -> str | None:
-        if self._free_list_stale():
+        with self._lock:
+            stale = self._free_list_stale()
+        if stale:
             fetched = self._fetch_free_list()
             if fetched:
-                self._free_cache = fetched
-                self._free_cached_at = time.monotonic()
+                with self._lock:
+                    self._free_cache = fetched
+                    self._free_cached_at = time.monotonic()
             # Fetch failed or returned nothing: keep serving the stale cache
             # (if any) rather than going proxy-less for one bad request.
 
-        if not self._free_cache:
-            return None
-
-        proxy = random.choice(self._free_cache)
+        with self._lock:
+            if not self._free_cache:
+                return None
+            proxy = random.choice(self._free_cache)
         return _normalize(proxy)
 
     def _free_list_stale(self) -> bool:

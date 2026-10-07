@@ -6,7 +6,6 @@ Legacy equivalent: WebMiner.GetWeb / FindCorrectWeb / SearchWebOnStartpage.
 
 from __future__ import annotations
 
-import ipaddress
 import logging
 from urllib.parse import urlparse
 
@@ -14,11 +13,17 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.core.config import get_settings
+from app.marketing.webhook import (
+    async_safe_httpx_request,
+    safe_httpx_request,
+    validate_webhook_url,
+)
 
 logger = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 10.0
 MAX_CANDIDATES = 6
+MAX_RESPONSE_BYTES = 1024 * 1024  # 1 MiB cap on fetched HTML bodies
 
 # Startpage's "no-JS" results page: plain HTML, and organic result links point
 # straight at the destination rather than bouncing through startpage.com like
@@ -158,17 +163,11 @@ def _safe_http_url(raw_url: str | None) -> str | None:
     if not host or "." not in host or " " in host or host in _JUNK_HOSTS:
         return None
 
-    # Block literal loopback / link-local / private / metadata IP addresses (SSRF guard)
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-    if ip is not None and (
-        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
-    ):
+    # Block literal loopback / link-local / private / metadata / IPv4-mapped / non-canonical IPs
+    safe_url, err = validate_webhook_url(url, resolve_dns=False)
+    if err or not safe_url:
         return None
-
-    return url
+    return safe_url
 
 
 def is_directory_url(url: str | None) -> bool:
@@ -306,7 +305,14 @@ def search_website_via_api(
                 continue
             for candidate in _pick_website_from_api_items(items)[:MAX_CANDIDATES]:
                 try:
-                    resp = http.get(candidate)
+                    resp, _ = safe_httpx_request(
+                        "GET",
+                        candidate,
+                        client=http,
+                        max_redirects=5,
+                        max_bytes=256 * 1024,
+                        resolve_dns=True,
+                    )
                 except httpx.HTTPError:
                     continue
                 if resp.status_code >= 400:
@@ -324,14 +330,14 @@ def search_website_via_api(
 
     settings = get_settings()
     headers = {"User-Agent": settings.default_user_agent} if settings.default_user_agent else {}
-    with httpx.Client(follow_redirects=True, timeout=REQUEST_TIMEOUT, headers=headers) as owned:
+    with httpx.Client(follow_redirects=False, timeout=REQUEST_TIMEOUT, headers=headers) as owned:
         return _run_with(owned)
 
 
 def _default_client() -> httpx.AsyncClient:
     settings = get_settings()
     headers = {"User-Agent": settings.default_user_agent} if settings.default_user_agent else {}
-    return httpx.AsyncClient(follow_redirects=True, timeout=REQUEST_TIMEOUT, headers=headers)
+    return httpx.AsyncClient(follow_redirects=False, timeout=REQUEST_TIMEOUT, headers=headers)
 
 
 def _registrable_domain(url: str) -> str:
@@ -345,7 +351,16 @@ def _is_skipped(domain: str) -> bool:
 
 async def _fetch_final_url_detailed(url: str, client: httpx.AsyncClient) -> tuple[str | None, str]:
     try:
-        response = await client.get(url)
+        response, _ = await async_safe_httpx_request(
+            "GET",
+            url,
+            client=client,
+            max_redirects=5,
+            max_bytes=256 * 1024,
+            resolve_dns=True,
+        )
+    except httpx.InvalidURL:
+        return None, "invalid"
     except httpx.ConnectError:
         return None, "dead"
     except httpx.HTTPError:
@@ -367,7 +382,15 @@ async def _fetch_final_url_detailed(url: str, client: httpx.AsyncClient) -> tupl
 
 async def _fetch_startpage_html(query: str, client: httpx.AsyncClient) -> str | None:
     try:
-        response = await client.get(STARTPAGE_SEARCH_URL, params={"query": query, "cat": "web"})
+        response, raw_body = await async_safe_httpx_request(
+            "GET",
+            STARTPAGE_SEARCH_URL,
+            client=client,
+            params={"query": query, "cat": "web"},
+            max_redirects=5,
+            max_bytes=MAX_RESPONSE_BYTES,
+            resolve_dns=True,
+        )
     except httpx.HTTPError:
         return None
     if response.status_code >= 400:
@@ -375,7 +398,8 @@ async def _fetch_startpage_html(query: str, client: httpx.AsyncClient) -> str | 
     if _is_challenge_url(str(response.url)):
         logger.info("startpage served a challenge page, skipping website search")
         return None
-    text = response.text
+    encoding = response.encoding or "utf-8"
+    text = raw_body.decode(encoding, errors="replace")
     if _is_challenge_html(text):
         logger.info("startpage served an inline challenge page, skipping website search")
         return None
