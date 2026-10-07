@@ -14,13 +14,14 @@ coming back empty, check these selectors against a live page before anything els
 import logging
 import re
 import time
+from urllib.parse import urlsplit
 
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 from app.core.config import get_settings
 from app.core.logging import log_context
-from app.scraping.common.rate_limit import RateLimited, guarded_goto
+from app.scraping.common.rate_limit import RateLimited, get_tracker, guarded_goto
 from app.scraping.proxy.pool import get_proxy_pool, to_playwright_proxy
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,9 @@ async def get_place_urls(search_url: str, *, timeout_s: int = 60) -> list[str]:
     app.scraping.proxy.pool) of whichever proxy was checked out: `blocked` on
     `RateLimited`, `failure` on anything else that escapes, `success` otherwise.
     """
+    # Fail fast before checking out a proxy or launching Chromium when the host is cooling down.
+    get_tracker().raise_if_cooling_down(search_url)
+
     settings = get_settings()
     deadline = time.monotonic() + timeout_s
     hrefs: list[str] = []
@@ -95,9 +99,10 @@ async def get_place_urls(search_url: str, *, timeout_s: int = 60) -> list[str]:
                     )
                 finally:
                     await browser.close()
-        except RateLimited:
-            latency = int((time.monotonic() - started) * 1000)
-            pool.record_outcome(raw_proxy, "blocked", latency_ms=latency)
+        except RateLimited as exc:
+            if exc.reason != "host in cooldown":
+                latency = int((time.monotonic() - started) * 1000)
+                pool.record_outcome(raw_proxy, "blocked", latency_ms=latency)
             raise
         except Exception:
             latency = int((time.monotonic() - started) * 1000)
@@ -115,11 +120,24 @@ async def get_place_urls(search_url: str, *, timeout_s: int = 60) -> list[str]:
         return place_urls
 
 
+def _is_valid_bing_place_url(href: str) -> bool:
+    if not href or not PLACE_URL_RE.search(href):
+        return False
+    try:
+        parsed = urlsplit(href)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in {"https", "http"}:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return host == "bing.com" or host.endswith(".bing.com")
+
+
 def _dedupe_place_urls(hrefs: list[str]) -> list[str]:
     seen: set[str] = set()
     urls: list[str] = []
     for href in hrefs:
-        if href and PLACE_URL_RE.search(href) and href not in seen:
+        if _is_valid_bing_place_url(href) and href not in seen:
             seen.add(href)
             urls.append(href)
     return urls

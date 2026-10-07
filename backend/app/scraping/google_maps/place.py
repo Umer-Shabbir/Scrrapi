@@ -8,13 +8,14 @@ import logging
 import re
 import time
 from typing import TypedDict
+from urllib.parse import urlsplit
 
 from playwright.async_api import Locator, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from app.core.config import get_settings
 from app.core.logging import log_context
-from app.scraping.common.rate_limit import RateLimited, guarded_goto
+from app.scraping.common.rate_limit import RateLimited, get_tracker, guarded_goto
 from app.scraping.proxy.pool import get_proxy_pool, to_playwright_proxy
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,20 @@ class PlaceData(TypedDict, total=False):
     is_unclaimed: bool
 
 
+_GOOGLE_HOST_RE = re.compile(
+    r"^(?:[a-z0-9-]+\.)*google\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$"
+)
+
+
+def _validate_google_place_url(url: str) -> None:
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme.lower() not in {"http", "https"} or not host:
+        raise ValueError(f"Invalid Google Maps place URL scheme or host: {url!r}")
+    if not _GOOGLE_HOST_RE.match(host):
+        raise ValueError(f"Unexpected Google Maps place URL host: {host!r}")
+
+
 async def get_place_data(place_url: str) -> PlaceData:
     """Open one place URL and scrape its detail panel.
 
@@ -84,6 +99,10 @@ async def get_place_data(place_url: str) -> PlaceData:
     otherwise -- including a rendered-but-empty panel, which is a real
     response from the proxy even though nothing useful was on the page.
     """
+    _validate_google_place_url(place_url)
+    # Fail fast before checking out a proxy or launching Chromium when the host is cooling down.
+    get_tracker().raise_if_cooling_down(place_url)
+
     settings = get_settings()
     data: PlaceData = {}
 
@@ -151,9 +170,10 @@ async def get_place_data(place_url: str) -> PlaceData:
                         data["longitude"] = longitude
                 finally:
                     await browser.close()
-        except RateLimited:
-            latency = int((time.monotonic() - started) * 1000)
-            pool.record_outcome(raw_proxy, "blocked", latency_ms=latency)
+        except RateLimited as exc:
+            if exc.reason != "host in cooldown":
+                latency = int((time.monotonic() - started) * 1000)
+                pool.record_outcome(raw_proxy, "blocked", latency_ms=latency)
             raise
         except Exception:
             latency = int((time.monotonic() - started) * 1000)

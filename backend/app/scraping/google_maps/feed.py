@@ -8,6 +8,7 @@ Not covered by an automated test -- run it manually against one real query first
 scraping of a live Google Maps page is exactly the kind of thing that shouldn't go in CI.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -17,7 +18,7 @@ from playwright.async_api import async_playwright
 
 from app.core.config import get_settings
 from app.core.logging import log_context
-from app.scraping.common.rate_limit import RateLimited, guarded_goto
+from app.scraping.common.rate_limit import RateLimited, get_tracker, guarded_goto
 from app.scraping.proxy.pool import get_proxy_pool, to_playwright_proxy
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,9 @@ async def get_place_urls(search_url: str, *, timeout_s: int = 60) -> list[str]:
     app.scraping.proxy.pool) of whichever proxy was checked out: `blocked` on
     `RateLimited`, `failure` on anything else that escapes, `success` otherwise.
     """
+    # Fail fast before checking out a proxy or launching Chromium when the host is cooling down.
+    get_tracker().raise_if_cooling_down(search_url)
+
     settings = get_settings()
     deadline = time.monotonic() + timeout_s
     hrefs: list[str] = []
@@ -58,43 +62,52 @@ async def get_place_urls(search_url: str, *, timeout_s: int = 60) -> list[str]:
     proxy = to_playwright_proxy(raw_proxy)
     started = time.monotonic()
 
+    async def _scrape() -> list[str] | None:
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True, proxy=proxy)
+            try:
+                context = await browser.new_context(
+                    user_agent=settings.default_user_agent or None
+                )
+                page = await context.new_page()
+                page.set_default_timeout(max(FEED_WAIT_MS, int(timeout_s * 1000)))
+                await guarded_goto(page, search_url)
+
+                try:
+                    await page.wait_for_selector(FEED_SELECTOR, timeout=FEED_WAIT_MS)
+                except PlaywrightTimeoutError:
+                    logger.info("no results feed rendered, treating as zero results")
+                    return None
+
+                feed = page.locator(FEED_SELECTOR)
+                last_count = -1
+                stalled_for = 0
+
+                while stalled_for < STALL_ROUNDS and time.monotonic() < deadline:
+                    count = await feed.locator(RESULT_ANCHOR_SELECTOR).count()
+                    stalled_for = stalled_for + 1 if count == last_count else 0
+                    last_count = count
+
+                    await feed.evaluate("el => el.scrollTo(0, el.scrollHeight)")
+                    await page.wait_for_timeout(SCROLL_PAUSE_MS)
+
+                return await feed.locator(RESULT_ANCHOR_SELECTOR).evaluate_all(
+                    "els => els.map(el => el.href)"
+                )
+            finally:
+                await browser.close()
+
     with log_context(source="google", search_url=search_url):
         try:
-            async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True, proxy=proxy)
-                try:
-                    context = await browser.new_context(
-                        user_agent=settings.default_user_agent or None
-                    )
-                    page = await context.new_page()
-                    await guarded_goto(page, search_url)
-
-                    try:
-                        await page.wait_for_selector(FEED_SELECTOR, timeout=FEED_WAIT_MS)
-                    except PlaywrightTimeoutError:
-                        logger.info("no results feed rendered, treating as zero results")
-                        return []
-
-                    feed = page.locator(FEED_SELECTOR)
-                    last_count = -1
-                    stalled_for = 0
-
-                    while stalled_for < STALL_ROUNDS and time.monotonic() < deadline:
-                        count = await feed.locator(RESULT_ANCHOR_SELECTOR).count()
-                        stalled_for = stalled_for + 1 if count == last_count else 0
-                        last_count = count
-
-                        await feed.evaluate("el => el.scrollTo(0, el.scrollHeight)")
-                        await page.wait_for_timeout(SCROLL_PAUSE_MS)
-
-                    hrefs = await feed.locator(RESULT_ANCHOR_SELECTOR).evaluate_all(
-                        "els => els.map(el => el.href)"
-                    )
-                finally:
-                    await browser.close()
-        except RateLimited:
+            scraped = await asyncio.wait_for(_scrape(), timeout=max(timeout_s + 30, 30))
+        except RateLimited as exc:
+            if exc.reason != "host in cooldown":
+                latency = int((time.monotonic() - started) * 1000)
+                pool.record_outcome(raw_proxy, "blocked", latency_ms=latency)
+            raise
+        except (TimeoutError, PlaywrightTimeoutError):
             latency = int((time.monotonic() - started) * 1000)
-            pool.record_outcome(raw_proxy, "blocked", latency_ms=latency)
+            pool.record_outcome(raw_proxy, "failure", latency_ms=latency)
             raise
         except Exception:
             latency = int((time.monotonic() - started) * 1000)
@@ -103,6 +116,10 @@ async def get_place_urls(search_url: str, *, timeout_s: int = 60) -> list[str]:
         else:
             latency = int((time.monotonic() - started) * 1000)
             pool.record_outcome(raw_proxy, "success", latency_ms=latency)
+
+        if scraped is None:
+            return []
+        hrefs = scraped
 
         place_urls = _dedupe_place_urls(hrefs)
         logger.info(
