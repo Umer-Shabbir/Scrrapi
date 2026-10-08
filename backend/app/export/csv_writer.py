@@ -64,6 +64,20 @@ def resolve_columns(groups: list[str] | None) -> tuple[list[str], bool]:
     return ordered, "scoring" in groups
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_spreadsheet_cell(value: object) -> object:
+    """Neutralize spreadsheet formula injection (CSV/XLSX) on string cells.
+
+    Numeric values (int/float) are left untouched so negative coordinates or
+    scores remain real numbers.
+    """
+    if isinstance(value, str) and value and value[0] in _FORMULA_PREFIXES:
+        return f"'{value}"
+    return value
+
+
 def write_csv(results: list[Result], output_path: str, *, columns: list[str] | None = None) -> str:
     fields, include_score = resolve_columns(columns)
     header = [*fields, "score", "score_reasons"] if include_score else fields
@@ -74,10 +88,10 @@ def write_csv(results: list[Result], output_path: str, *, columns: list[str] | N
         writer = csv.DictWriter(fh, fieldnames=header)
         writer.writeheader()
         for result in results:
-            row = {column: getattr(result, column) for column in fields}
+            row = {column: sanitize_spreadsheet_cell(getattr(result, column)) for column in fields}
             if include_score:
                 score = lead_score(result)
                 row["score"] = score["value"]
-                row["score_reasons"] = "; ".join(score["reasons"])
+                row["score_reasons"] = sanitize_spreadsheet_cell("; ".join(score["reasons"]))
             writer.writerow(row)
     return output_path
