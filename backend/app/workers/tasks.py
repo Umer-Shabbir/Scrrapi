@@ -19,12 +19,14 @@ import asyncio
 import logging
 import os
 import random
+import threading
 import uuid
 from contextlib import suppress
 from datetime import datetime, timedelta
+from functools import lru_cache
 from hashlib import sha256
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 # app.api.routers.jobs doesn't import anything from app.workers, so there's no
 # cycle importing it here at module level.
@@ -563,6 +565,8 @@ def scrape_place(
             # wrapped so a transient fetch/timeout error never strands the target.
             tech_stack: list[str] = []
             if get_tech_fingerprint_enabled(db) and place.get("website"):
+                # Release read transaction before 30s external HTTP I/O
+                db.rollback()
                 try:
                     tech_stack = asyncio.run(
                         asyncio.wait_for(fetch_tech_stack(place.get("website")), timeout=30.0)
@@ -913,8 +917,17 @@ def _refresh_target_status(db, target_id: uuid.UUID, job_id: str) -> None:
     if target.places_done < target.places_found:
         return
 
-    target.status = "done"
+    updated = (
+        db.execute(
+            update(JobTarget)
+            .where(JobTarget.id == target_id, JobTarget.status == "running")
+            .values(status="done")
+        ).rowcount
+        or 0
+    )
     db.commit()
+    if updated == 0:
+        return
     logger.info(
         "target finished",
         extra={"target_id": str(target_id), "places": target.places_found},
@@ -988,22 +1001,32 @@ def export_job(self, export_id: str) -> str:
             db.commit()
 
             try:
-                results = (
-                    db.execute(
-                        select(Result)
-                        .where(Result.job_id == export.job_id)
-                        .order_by(Result.scraped_at)
-                    )
-                    .scalars()
-                    .all()
+                stmt = (
+                    select(Result)
+                    .where(Result.job_id == export.job_id)
+                    .order_by(Result.scraped_at)
                 )
-
                 os.makedirs(settings.export_dir, exist_ok=True)
                 output_path = os.path.join(settings.export_dir, f"{export.id}.{export.format}")
 
                 columns = export.columns.split(",") if export.columns else None
                 writer = _EXPORT_WRITERS[export.format]
-                result_path = writer(results, output_path, columns=columns)
+                if export.format in {"csv", "jsonl"}:
+                    row_count = 0
+
+                    def _stream_results():
+                        nonlocal row_count
+                        for row in (
+                            db.execute(stmt.execution_options(yield_per=500)).scalars()
+                        ):
+                            row_count += 1
+                            yield row
+
+                    result_path = writer(_stream_results(), output_path, columns=columns)
+                else:
+                    results = db.execute(stmt).scalars().all()
+                    row_count = len(results)
+                    result_path = writer(results, output_path, columns=columns)
             except Exception as exc:
                 retry_ceiling = get_retry_ceiling(db)
                 if retries_left(self, retry_ceiling):
@@ -1026,11 +1049,11 @@ def export_job(self, export_id: str) -> str:
             export.status = "done"
             export.generated_at = now
             export.expires_at = now + timedelta(days=get_export_retention_days(db))
-            export.row_count = len(results)
+            export.row_count = row_count
             db.commit()
             logger.info(
                 "export written",
-                extra={"format": export.format, "rows": len(results), "result_path": result_path},
+                extra={"format": export.format, "rows": row_count, "result_path": result_path},
             )
             return result_path
     finally:
@@ -1167,6 +1190,7 @@ def dispatch_due_schedules() -> dict:
                         db.commit()
                         continue
 
+                    schedule_id = schedule.id
                     try:
                         job, _targets = create_job_from_spec(
                             db,
@@ -1175,13 +1199,17 @@ def dispatch_due_schedules() -> dict:
                             locations=[LocationSpec(**loc) for loc in template.locations],
                             source=template.source,
                             name=schedule.name,
-                            schedule_id=schedule.id,
+                            schedule_id=schedule_id,
                         )
                         schedule.last_result = "done"
                         schedule.last_job_id = job.id
                         fired += 1
                         logger.info("schedule fired", extra={"job_id": str(job.id)})
                     except Exception as exc:  # noqa: BLE001 -- one bad schedule must not sink the tick
+                        db.rollback()
+                        schedule = db.get(Schedule, schedule_id)
+                        if schedule is None:
+                            continue
                         schedule.last_result = "error"
                         logger.error("schedule run failed", exc_info=exc)
 
@@ -1192,6 +1220,30 @@ def dispatch_due_schedules() -> dict:
         return {"fired": fired, "misfired": misfired, "checked": len(due)}
     finally:
         db.close()
+
+
+@lru_cache(maxsize=1)
+def _get_redis_client():
+    """Shared pooled Redis client for distributed Celery task locks."""
+    import redis
+
+    return redis.from_url(settings.redis_url)
+
+
+def _start_lock_renewer(lock, *, interval_s: float = 40.0, timeout_s: int = 120):
+    """Background daemon that extends a Redis lock TTL while a long tick runs."""
+    stop_evt = threading.Event()
+
+    def _renew() -> None:
+        while not stop_evt.wait(interval_s):
+            try:
+                lock.extend(timeout_s, replace_ttl=True)
+            except Exception:  # noqa: BLE001 -- stop renewing if lock was lost
+                break
+
+    thread = threading.Thread(target=_renew, daemon=True, name="redis-lock-renewer")
+    thread.start()
+    return stop_evt, thread
 
 
 # ------------------------------------------------------------ marketing tasks
@@ -1216,6 +1268,17 @@ def dispatch_due_automations() -> dict:
     from app.marketing.graph import index_graph
     from app.marketing.time_utils import utc_now
 
+    lock = None
+    try:
+        lock = _get_redis_client().lock(
+            "marketing:lock:dispatch_due_automations", timeout=120, blocking=False
+        )
+        if not lock.acquire(blocking=False):
+            return {"skipped": "locked"}
+    except Exception as exc:  # noqa: BLE001 -- fail closed if Redis lock unavailable
+        logger.warning("redis lock unavailable, skipping dispatch_due_automations: %s", exc)
+        return {"skipped": "lock_unavailable"}
+
     db = AppSessionLocal()
     queued = 0
     enrolled_total = 0
@@ -1225,6 +1288,7 @@ def dispatch_due_automations() -> dict:
             db.execute(select(Automation).where(Automation.status == "active")).scalars().all()
         )
         for auto in active_autos:
+            auto_id = auto.id
             try:
                 if auto.schedule_cron and auto.next_run_at is not None and auto.next_run_at > now:
                     continue
@@ -1254,10 +1318,16 @@ def dispatch_due_automations() -> dict:
                     runtime = clone_runtime(auto)
                     running_rows = (
                         db.execute(
-                            select(AutomationEnrollment).where(
+                            select(AutomationEnrollment)
+                            .where(
                                 AutomationEnrollment.automation_id == auto.id,
                                 AutomationEnrollment.status.in_(tuple(ENROLLMENT_RUNNING_STATUSES)),
+                                or_(
+                                    AutomationEnrollment.next_execute_at.is_(None),
+                                    AutomationEnrollment.next_execute_at <= now,
+                                ),
                             )
+                            .limit(200)
                         )
                         .scalars()
                         .all()
@@ -1285,21 +1355,23 @@ def dispatch_due_automations() -> dict:
                     run_automation_tick.delay(str(auto.id))
                     queued += 1
             except Exception as exc:  # noqa: BLE001 -- isolate one broken automation
+                db.rollback()
                 logger.error(
                     "dispatch_due_automations failed for automation",
-                    extra={"automation_id": str(auto.id)},
+                    extra={"automation_id": str(auto_id)},
                     exc_info=exc,
                 )
         return {"checked": len(active_autos), "queued": queued, "enrolled": enrolled_total}
     finally:
         db.close()
+        if lock is not None:
+            with suppress(Exception):
+                lock.release()
 
 
 @celery_app.task
 def run_automation_tick(automation_id: str) -> dict:
     """Advance due enrollments for a single active automation under a Redis lock."""
-    import redis
-
     from app.db.models.marketing import Automation
     from app.marketing.batching import parse_iso_utc
     from app.marketing.engine import run_automation_batch
@@ -1307,8 +1379,9 @@ def run_automation_tick(automation_id: str) -> dict:
 
     lock = None
     try:
-        client = redis.from_url(settings.redis_url)
-        lock = client.lock(f"marketing:lock:{automation_id}", timeout=120, blocking=False)
+        lock = _get_redis_client().lock(
+            f"marketing:lock:{automation_id}", timeout=120, blocking=False
+        )
         if not lock.acquire(blocking=False):
             return {"skipped": "locked"}
     except Exception as exc:  # noqa: BLE001 -- fail closed so overlapping workers never double-send
@@ -1318,6 +1391,7 @@ def run_automation_tick(automation_id: str) -> dict:
         )
         return {"skipped": "lock_unavailable"}
 
+    stop_evt, renew_thread = _start_lock_renewer(lock, interval_s=40.0, timeout_s=120)
     res: dict = {}
     db = AppSessionLocal()
     try:
@@ -1327,6 +1401,8 @@ def run_automation_tick(automation_id: str) -> dict:
         res = run_automation_batch(db, auto, limit=50)
         return res
     finally:
+        stop_evt.set()
+        renew_thread.join(timeout=2.0)
         db.close()
         if lock is not None:
             with suppress(Exception):
@@ -1349,6 +1425,17 @@ def poll_marketing_replies() -> dict:
     from app.db.models.marketing import EmailAccount
     from app.marketing.reply_detector import poll_account_replies
 
+    lock = None
+    try:
+        lock = _get_redis_client().lock(
+            "marketing:lock:poll_marketing_replies", timeout=180, blocking=False
+        )
+        if not lock.acquire(blocking=False):
+            return {"skipped": "locked"}
+    except Exception as exc:  # noqa: BLE001 -- fail closed if Redis lock unavailable
+        logger.warning("redis lock unavailable, skipping poll_marketing_replies: %s", exc)
+        return {"skipped": "lock_unavailable"}
+
     db = AppSessionLocal()
     total_replies = 0
     total_bounces = 0
@@ -1360,18 +1447,25 @@ def poll_marketing_replies() -> dict:
             .all()
         )
         for account in accounts:
+            account_id = account.id
             checked += 1
             try:
                 res = poll_account_replies(db, account)
                 total_replies += res.get("replies", 0)
                 total_bounces += res.get("bounces", 0)
             except Exception as exc:  # noqa: BLE001 -- one bad mailbox must not stop others
-                account.last_error = str(exc)[:500]
-                db.commit()
+                db.rollback()
+                refreshed = db.get(EmailAccount, account_id)
+                if refreshed is not None:
+                    refreshed.last_error = str(exc)[:500]
+                    db.commit()
                 logger.warning(
                     "reply polling failed for account",
-                    extra={"account_id": str(account.id), "error": str(exc)},
+                    extra={"account_id": str(account_id), "error": str(exc)},
                 )
         return {"checked": checked, "replies": total_replies, "bounces": total_bounces}
     finally:
         db.close()
+        if lock is not None:
+            with suppress(Exception):
+                lock.release()

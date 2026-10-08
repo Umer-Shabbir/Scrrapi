@@ -144,8 +144,15 @@ def resume_job(db: Session, job: Job) -> dict:
 
 def cancel_job(db: Session, job: Job) -> dict:
     """Retire every unfinished area. Results already written are kept."""
-    running = _dispatch_ids(db, job.id, ("running",))
-    queued = _dispatch_ids(db, job.id, ("queued",))
+    rows = db.execute(
+        select(JobTarget.status, JobTarget.dispatch_id).where(
+            JobTarget.job_id == job.id,
+            JobTarget.status.in_(tuple(ACTIVE_STATUSES)),
+            JobTarget.dispatch_id.is_not(None),
+        )
+    ).all()
+    running = [did for status, did in rows if status == "running" and did]
+    queued = [did for status, did in rows if status == "queued" and did]
 
     cancelled = (
         db.execute(

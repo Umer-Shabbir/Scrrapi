@@ -167,6 +167,7 @@ def _claim_slots(db: Session) -> list[tuple[uuid.UUID, str, str]]:
 
         free_slots = get_concurrent_targets(db) - count_in_flight(db)
         if free_slots <= 0:
+            db.commit()
             return []
 
         # Oldest job first, so a job that was queued while a big one was running
@@ -179,6 +180,7 @@ def _claim_slots(db: Session) -> list[tuple[uuid.UUID, str, str]]:
             .limit(free_slots)
         ).all()
         if not rows:
+            db.commit()
             return []
 
         now = datetime.utcnow()
@@ -189,11 +191,13 @@ def _claim_slots(db: Session) -> list[tuple[uuid.UUID, str, str]]:
                 .where(JobTarget.id == target_id)
                 .values(dispatched_at=now, dispatch_id=task_id)
             )
-        return claimed
-    finally:
         # Commits the claim and releases the transaction-scoped advisory lock.
-        # On the empty paths this is just how the lock is given back.
         db.commit()
+        return claimed
+    except Exception:
+        # Roll back partial writes and release the transaction-scoped advisory lock.
+        db.rollback()
+        raise
 
 
 def _reclaim_lost_dispatches(db: Session) -> int:
