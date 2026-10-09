@@ -12,6 +12,7 @@ DELETE /api/exports/{id}            -> remove the row and its on-disk file, if a
 import os
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse, RedirectResponse
@@ -20,12 +21,28 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_db, get_current_user
+from app.core.config import get_settings
 from app.db.models.export import COLUMN_GROUPS, ROW_SCOPES, Export
 from app.db.models.job import Job
 from app.db.models.user import User
+from app.marketing.webhook import validate_webhook_url
 from app.workers.tasks import export_job
 
 router = APIRouter()
+
+
+def _resolve_export_path(file_path: str | None) -> Path | None:
+    if not file_path:
+        return None
+    export_root = Path(get_settings().export_dir).resolve()
+    try:
+        resolved = Path(file_path).resolve()
+        resolved.relative_to(export_root)
+    except (OSError, ValueError):
+        return None
+    if resolved == export_root:
+        return None
+    return resolved
 
 
 class CreateExportRequest(BaseModel):
@@ -115,10 +132,17 @@ def download_export(
     if export.format == "sheets":
         if not export.external_url:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="export not ready")
-        return RedirectResponse(export.external_url)
-    if not export.file_path or not os.path.exists(export.file_path):
+        safe_url, err = validate_webhook_url(export.external_url, resolve_dns=True)
+        if err or not safe_url:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="export redirect URL is invalid or disallowed",
+            )
+        return RedirectResponse(safe_url)
+    safe_path = _resolve_export_path(export.file_path)
+    if safe_path is None or not safe_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="export not ready")
-    return FileResponse(export.file_path, filename=os.path.basename(export.file_path))
+    return FileResponse(str(safe_path), filename=safe_path.name)
 
 
 @router.delete("/{export_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -128,8 +152,9 @@ def delete_export(
     db: Session = Depends(get_app_db),
 ) -> None:
     export = _get_owned_export(db, export_id, user)
-    if export.file_path and os.path.exists(export.file_path):
-        os.remove(export.file_path)
+    safe_path = _resolve_export_path(export.file_path)
+    if safe_path is not None and safe_path.is_file():
+        os.remove(str(safe_path))
     db.delete(export)
     db.commit()
 

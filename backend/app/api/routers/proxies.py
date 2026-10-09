@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_app_db, get_current_user
+from app.api.deps import get_app_db, require_owner
 from app.db.models.proxy import Proxy
 from app.db.models.user import User
 from app.scraping.proxy.store import record_proxy_outcome
@@ -66,7 +66,7 @@ BulkProxyRequest.model_rebuild()
 
 @router.get("/")
 def list_proxies(
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> list[dict]:
     proxies = db.execute(select(Proxy).order_by(Proxy.created_at)).scalars().all()
@@ -75,7 +75,7 @@ def list_proxies(
 
 @router.get("/stats")
 def get_proxy_stats(
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     """The pool health strip's stat tiles -- computed from the same rows
@@ -107,7 +107,7 @@ def get_proxy_stats(
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_proxy(
     payload: CreateProxyRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     existing = db.execute(
@@ -134,7 +134,7 @@ def create_proxy(
 @router.post("/bulk", status_code=status.HTTP_201_CREATED)
 def bulk_create_proxies(
     payload: BulkProxyRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     existing_pairs = {
@@ -167,7 +167,7 @@ def bulk_create_proxies(
 @router.post("/{proxy_id}/test")
 def test_proxy(
     proxy_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     """Real one-off connectivity check -- an HTTP request through the proxy
@@ -207,7 +207,7 @@ def test_proxy(
 @router.post("/{proxy_id}/disable")
 def disable_proxy(
     proxy_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     proxy = _get_proxy(db, proxy_id)
@@ -220,7 +220,7 @@ def disable_proxy(
 @router.post("/{proxy_id}/drain")
 def drain_proxy(
     proxy_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     """Retires the proxy immediately -- see the module docstring on why this
@@ -235,7 +235,7 @@ def drain_proxy(
 @router.delete("/{proxy_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_proxy(
     proxy_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> None:
     proxy = _get_proxy(db, proxy_id)

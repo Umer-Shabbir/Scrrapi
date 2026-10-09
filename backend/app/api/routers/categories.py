@@ -13,7 +13,10 @@ Legacy equivalent: UploadCategoriesForm.
 import csv
 import io
 
-from fastapi import APIRouter, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
+
+from app.api.deps import get_current_user
+from app.db.models.user import User
 
 router = APIRouter()
 
@@ -116,7 +119,10 @@ def list_categories(
 
 
 @router.post("/upload")
-async def upload_categories(file: UploadFile) -> dict:
+async def upload_categories(
+    file: UploadFile,
+    _user: User = Depends(get_current_user),
+) -> dict:
     """Parse an uploaded CSV/TXT file into a deduplicated keyword list.
 
     Every cell of every row is treated as a candidate keyword, so both

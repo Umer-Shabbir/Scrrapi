@@ -68,6 +68,8 @@ _EXPORT_WRITERS = {
 
 _FILENAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _ALL_SOCIAL_COLUMNS = (*SOCIAL_COLUMNS, "other_socials")
+# Safety cap for synchronous direct exports from Lead Sets to prevent OOM.
+MAX_DIRECT_EXPORT_ROWS = 25_000
 
 # Strict allowlist for custom column filter rules (`filters` JSON query param).
 # Maps wire field key -> (field_type, model_column_name_or_None).
@@ -425,7 +427,9 @@ def get_lead_facets(
         return [r for r in rows if r]
 
     raw_tags = db.execute(
-        select(scoped_sub.c.tags).where(scoped_sub.c.tags.is_not(None), scoped_sub.c.tags != "")
+        select(scoped_sub.c.tags)
+        .where(scoped_sub.c.tags.is_not(None), scoped_sub.c.tags != "")
+        .limit(10_000)
     ).scalars().all()
     tag_set: set[str] = set()
     for raw in raw_tags:
@@ -792,6 +796,14 @@ def export_leads(
 
     if result_ids:
         raw_ids = [rid.strip() for rid in result_ids.split(",") if rid.strip()]
+        if len(raw_ids) > MAX_DIRECT_EXPORT_ROWS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Export exceeds {MAX_DIRECT_EXPORT_ROWS:,} row safety limit; "
+                    "narrow your filters or select specific leads."
+                ),
+            )
         rows = _load_owned_candidates(db, user, raw_ids, [])
     else:
         match_mode, rules = _parse_filter_spec(filters)
@@ -831,7 +843,17 @@ def export_leads(
             ordered_stmt = (
                 stmt if sort_by == "score" else _apply_sort(stmt, sort_by, direction_desc)
             )
-            all_rows = db.execute(ordered_stmt).scalars().all()
+            all_rows = (
+                db.execute(ordered_stmt.limit(MAX_DIRECT_EXPORT_ROWS + 1)).scalars().all()
+            )
+            if len(all_rows) > MAX_DIRECT_EXPORT_ROWS:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        f"Export exceeds {MAX_DIRECT_EXPORT_ROWS:,} row safety limit; "
+                        "narrow your filters or select specific leads."
+                    ),
+                )
             if needs_py_rules:
                 if match_mode == "any":
                     all_rows = _apply_py_rules(db, user, all_rows, match_mode, rules, weights)
@@ -845,7 +867,21 @@ def export_leads(
                 )
             rows = all_rows
         else:
-            rows = db.execute(_apply_sort(stmt, sort_by, direction_desc)).scalars().all()
+            rows = (
+                db.execute(
+                    _apply_sort(stmt, sort_by, direction_desc).limit(MAX_DIRECT_EXPORT_ROWS + 1)
+                )
+                .scalars()
+                .all()
+            )
+            if len(rows) > MAX_DIRECT_EXPORT_ROWS:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        f"Export exceeds {MAX_DIRECT_EXPORT_ROWS:,} row safety limit; "
+                        "narrow your filters or select specific leads."
+                    ),
+                )
 
     label = "all-leads"
     if set_id == "unassigned":

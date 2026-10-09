@@ -46,6 +46,7 @@ from app.core.runtime_settings import get_score_weights
 from app.db.models.job import ACTIVE_STATUSES, TERMINAL_STATUSES, Job, JobTarget
 from app.db.models.result import LEAD_STATUSES, Result, ResultHistory
 from app.db.models.user import User
+from app.db.session import AppSessionLocal
 from app.scraping.common.lead_score import lead_score
 from app.workers.control import (
     can_cancel,
@@ -598,18 +599,20 @@ async def job_stream(
     job_id: str,
     token: str = Query(...),
     after: str | None = Query(default=None),
-    db: Session = Depends(get_app_db),
 ) -> None:
     """Live progress feed. Browsers can't set an Authorization header on a
     WebSocket handshake, so the access token rides in as a query param instead.
 
-    Simple polling for now (checks the DB every `job_stream_poll_interval_s`
-    seconds and pushes only on change) -- swap for pub/sub (Redis, LISTEN/NOTIFY)
-    if this gets noisy under load.
+    Uses short-lived DB sessions inside the poll loop (always closed before
+    sleeping or awaiting Redis/WebSocket I/O) and periodically re-validates
+    the JWT and account status (`disabled_at`, `removed_at`) so revoked
+    sessions are closed promptly.
     """
     try:
-        user = authenticate_ws_token(db, token)
-        job = _get_owned_job(db, job_id, user)
+        with AppSessionLocal() as db:
+            user = authenticate_ws_token(db, token)
+            job = _get_owned_job(db, job_id, user)
+            job_uuid = job.id
     except HTTPException as exc:
         reason = str(exc.detail).encode("utf-8")[:120].decode("utf-8", errors="ignore")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=reason)
@@ -620,14 +623,40 @@ async def job_stream(
     last_snapshot: dict | None = None
     last_event_id = normalize_stream_id(after)
     batch_size = 500
+    polls_since_auth_check = 0
+    AUTH_CHECK_EVERY_N_POLLS = 5
     try:
         while True:
-            db.expire_all()  # drop cached rows so this sees commits made by other sessions
-            job = db.get(Job, job.id)
-            if job is None:
+            revoked_reason: str | None = None
+            snapshot: dict | None = None
+            job_status: str | None = None
+
+            with AppSessionLocal() as db:
+                if polls_since_auth_check == 0:
+                    try:
+                        authenticate_ws_token(db, token)
+                    except HTTPException as exc:
+                        revoked_reason = (
+                            str(exc.detail).encode("utf-8")[:120].decode("utf-8", errors="ignore")
+                        )
+                polls_since_auth_check = (polls_since_auth_check + 1) % AUTH_CHECK_EVERY_N_POLLS
+
+                if revoked_reason is None:
+                    job = db.get(Job, job_uuid)
+                    if job is not None:
+                        job_status = job.status
+                        snapshot = _progress_snapshot(db, job)
+
+            if revoked_reason is not None:
+                with suppress(RuntimeError):
+                    await websocket.close(
+                        code=status.WS_1008_POLICY_VIOLATION, reason=revoked_reason
+                    )
+                return
+
+            if job_status is None or snapshot is None:
                 break
 
-            snapshot = _progress_snapshot(db, job)
             if snapshot != last_snapshot:
                 await websocket.send_json({"kind": "progress", **snapshot})
                 last_snapshot = snapshot
@@ -637,7 +666,7 @@ async def job_stream(
             # trickling in across multiple 2s polls.
             for _ in range(5):
                 events, last_event_id = await read_job_events(
-                    str(job.id), last_event_id, count=batch_size
+                    str(job_uuid), last_event_id, count=batch_size
                 )
                 for event in events:
                     await websocket.send_json({"kind": "activity", **event})
@@ -647,11 +676,11 @@ async def job_stream(
             # Paused is not terminal, so the socket stays up and the page keeps
             # showing the areas still finishing -- and starts moving again the
             # moment it is resumed, without a reconnect.
-            if job.status in TERMINAL_STATUSES:
+            if job_status in TERMINAL_STATUSES:
                 # The worker commits the job's status before it publishes the
                 # last events, so drain once more or the closing lines of the
                 # feed are lost to the race.
-                trailing, _ = await read_job_events(str(job.id), last_event_id, count=batch_size)
+                trailing, _ = await read_job_events(str(job_uuid), last_event_id, count=batch_size)
                 for event in trailing:
                     await websocket.send_json({"kind": "activity", **event})
                 break
@@ -796,6 +825,7 @@ def _result_dict(
         "tiktok": result.tiktok,
         "whatsapp": result.whatsapp,
         "otherSocials": result.other_socials,
+        "socialEnrichmentJson": result.social_enrichment_json,
         "scrapedAt": result.scraped_at.isoformat(),
         # Lead Detail only (below) -- absent from the Results grid response
         # shape, but same Result row, so always populated here regardless.
