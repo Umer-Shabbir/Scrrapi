@@ -80,6 +80,16 @@ def get_current_user(
     return user
 
 
+def require_owner(user: User = Depends(get_current_user)) -> User:
+    """Restrict administrative / sensitive routes to the workspace owner role."""
+    if user.role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Owner role is required for this action",
+        )
+    return user
+
+
 def require_active_license(
     user: User = Depends(get_current_user), db: Session = Depends(get_app_db)
 ) -> User:
@@ -122,6 +132,11 @@ def authenticate_ws_token(db: Session, token: str) -> User:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account has been disabled",
         )
+    if user.removed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been removed",
+        )
     return user
 
 
@@ -139,7 +154,10 @@ def get_api_key(
 
     key_hash = hashlib.sha256(key_str.encode()).hexdigest()
     api_key_obj = (
-        db.query(ApiKey).filter(ApiKey.key_hash == key_hash, ApiKey.revoked_at.is_(None)).first()
+        db.query(ApiKey)
+        .filter(ApiKey.key_hash == key_hash, ApiKey.revoked_at.is_(None))
+        .with_for_update()
+        .first()
     )
 
     if not api_key_obj:
@@ -157,8 +175,8 @@ def get_api_key(
 
     if api_key_obj.ip_allowlist:
         client_ip = request.client.host if request.client else None
+        allowed = False
         if client_ip:
-            allowed = False
             try:
                 client_ip_obj = ipaddress.ip_address(client_ip)
                 for block in api_key_obj.ip_allowlist.split(","):
@@ -166,24 +184,25 @@ def get_api_key(
                     if not block:
                         continue
                     try:
-                        if client_ip_obj in ipaddress.ip_network(block):
+                        if client_ip_obj in ipaddress.ip_network(block, strict=False):
                             allowed = True
                             break
                     except ValueError:
                         continue
             except ValueError:
-                pass
-            if not allowed:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="IP address not allowed for this API key",
-                )
+                allowed = False
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="IP address not allowed for this API key",
+            )
 
     api_key_obj.last_used_at = now
-    # Handle usage string -> json -> string if necessary, but assuming JSON type
     usage = list(api_key_obj.usage_daily or [])
     if usage:
-        usage[-1] += 1
+        usage[-1] = int(usage[-1]) + 1
+    else:
+        usage = [0] * 29 + [1]
     api_key_obj.usage_daily = usage
 
     db.commit()

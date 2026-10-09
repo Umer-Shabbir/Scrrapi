@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from jose import JWTError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_db, get_current_user
@@ -42,6 +42,21 @@ _DUMMY_PASSWORD_HASH = hash_password("not-a-real-password-timing-guard")
 # simply absent from the response rather than shown as fabricated zero bars;
 # see `read_account`'s docstring.
 USAGE_HISTORY_MONTHS = 12
+
+
+def _record_failed_login_atomic(db: Session, user_id: uuid.UUID) -> None:
+    """Atomically increment failed_login_attempts and lock if threshold reached."""
+    db.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(failed_login_attempts=func.coalesce(User.failed_login_attempts, 0) + 1)
+    )
+    attempts = db.scalar(select(User.failed_login_attempts).where(User.id == user_id)) or 0
+    if attempts >= settings.login_max_failed_attempts:
+        locked_until = datetime.utcnow() + timedelta(minutes=settings.login_lockout_minutes)
+        db.execute(
+            update(User).where(User.id == user_id).values(locked_until=locked_until)
+        )
 
 
 @router.post("/login")
@@ -83,11 +98,7 @@ def login(
     )
     if user is None or not password_ok:
         if user is not None:
-            user.failed_login_attempts += 1
-            if user.failed_login_attempts >= settings.login_max_failed_attempts:
-                user.locked_until = datetime.utcnow() + timedelta(
-                    minutes=settings.login_lockout_minutes
-                )
+            _record_failed_login_atomic(db, user.id)
         log_audit_event(
             db,
             actor_email=email,
@@ -171,11 +182,7 @@ def verify_totp(
             },
         )
     if not verify_totp_code(user.totp_secret, code.strip()):
-        user.failed_login_attempts += 1
-        if user.failed_login_attempts >= settings.login_max_failed_attempts:
-            user.locked_until = datetime.utcnow() + timedelta(
-                minutes=settings.login_lockout_minutes
-            )
+        _record_failed_login_atomic(db, user.id)
         log_audit_event(
             db,
             actor_email=user.email,

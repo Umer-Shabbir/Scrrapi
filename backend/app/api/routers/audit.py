@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_app_db, get_current_user
 from app.db.models.audit_event import AuditEvent
 from app.db.models.user import User
+from app.export.csv_writer import sanitize_spreadsheet_cell
 
 router = APIRouter()
 
@@ -113,26 +114,35 @@ def export_csv(
     _user: User = Depends(_require_owner),
     db: Session = Depends(get_app_db),
 ) -> StreamingResponse:
-    query = _apply_filters(select(AuditEvent), actor, action, date_from, date_to)
-    rows = db.execute(query.order_by(AuditEvent.created_at.desc())).scalars().all()
+    query = _apply_filters(select(AuditEvent), actor, action, date_from, date_to).order_by(
+        AuditEvent.created_at.desc()
+    )
 
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["timestamp", "actor", "action", "target", "ip", "result"])
-    for e in rows:
-        writer.writerow(
-            [
-                e.created_at.isoformat(),
-                e.actor_email or "",
-                e.action,
-                e.target or "",
-                e.ip_address or "",
-                "SUCCESS" if e.success else "FAILED",
-            ]
-        )
-    buf.seek(0)
+    def _iter_csv():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["timestamp", "actor", "action", "target", "ip", "result"])
+        yield buf.getvalue()
+        buf.seek(0)
+        buf.truncate(0)
+
+        for e in db.execute(query.execution_options(yield_per=500)).scalars():
+            writer.writerow(
+                [
+                    sanitize_spreadsheet_cell(e.created_at.isoformat()),
+                    sanitize_spreadsheet_cell(e.actor_email or ""),
+                    sanitize_spreadsheet_cell(e.action),
+                    sanitize_spreadsheet_cell(e.target or ""),
+                    sanitize_spreadsheet_cell(e.ip_address or ""),
+                    "SUCCESS" if e.success else "FAILED",
+                ]
+            )
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate(0)
+
     return StreamingResponse(
-        iter([buf.getvalue()]),
+        _iter_csv(),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=audit-log.csv"},
     )

@@ -83,7 +83,7 @@ def _owner(db: Session) -> User:
     """The earliest-created active owner (fallback: earliest user)."""
     active_owner = db.execute(
         select(User)
-        .where(User.role == "owner", User.disabled_at.is_(None))
+        .where(User.role == "owner", User.disabled_at.is_(None), User.removed_at.is_(None))
         .order_by(User.created_at.asc())
         .limit(1)
     ).scalar_one_or_none()
@@ -97,21 +97,29 @@ def _active_owner_count(db: Session) -> int:
         db.scalar(
             select(func.count())
             .select_from(User)
-            .where(User.role == "owner", User.disabled_at.is_(None))
+            .where(User.role == "owner", User.disabled_at.is_(None), User.removed_at.is_(None))
         )
         or 0
     )
 
 
-def _seat_count(db: Session) -> int:
-    owner = _owner(db)
-    license_ = (
-        db.execute(
-            select(License).where(License.user_id == owner.id).order_by(License.expires_at.desc())
+def _active_member_count(db: Session) -> int:
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.disabled_at.is_(None), User.removed_at.is_(None))
         )
-        .scalars()
-        .first()
+        or 0
     )
+
+
+def _seat_count(db: Session, *, for_update: bool = False) -> int:
+    owner = _owner(db)
+    stmt = select(License).where(License.user_id == owner.id).order_by(License.expires_at.desc())
+    if for_update:
+        stmt = stmt.with_for_update()
+    license_ = db.execute(stmt).scalars().first()
     return license_.seats if license_ else 0
 
 
@@ -127,7 +135,9 @@ def _require_team_admin(user: User = Depends(get_current_user)) -> User:
 
 
 def _member_dict(u: User) -> dict:
-    if u.disabled_at is not None:
+    if u.removed_at is not None:
+        status_ = "removed"
+    elif u.disabled_at is not None:
         status_ = "disabled"
     else:
         status_ = "active"
@@ -162,10 +172,7 @@ def get_team(
         .first()
     )
     seats = license_.seats if license_ else 0
-    # A disabled/removed member frees their seat -- Figma's own seat-limit
-    # banner says "remove a member ... to invite more", which only holds if
-    # seat usage counts active members, not every row that's ever existed.
-    active_count = sum(1 for m in members if m.disabled_at is None)
+    active_count = _active_member_count(db)
     return {
         "roleMatrix": ROLE_MATRIX,
         "seats": {"used": active_count, "total": seats},
@@ -183,13 +190,16 @@ def invite_member(
     owner = _owner(db)
     license_ = (
         db.execute(
-            select(License).where(License.user_id == owner.id).order_by(License.expires_at.desc())
+            select(License)
+            .where(License.user_id == owner.id)
+            .order_by(License.expires_at.desc())
+            .with_for_update()
         )
         .scalars()
         .first()
     )
     seats = license_.seats if license_ else 0
-    active_count = sum(1 for u in db.execute(select(User)).scalars().all() if u.disabled_at is None)
+    active_count = _active_member_count(db)
     if active_count >= seats:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -311,14 +321,14 @@ def enable_member(
     db: Session = Depends(get_app_db),
 ) -> dict:
     target = _get_member(db, user_id)
-    if target.disabled_at is not None:
-        seats = _seat_count(db)
-        active_count = (
-            db.scalar(
-                select(func.count()).select_from(User).where(User.disabled_at.is_(None))
-            )
-            or 0
+    if target.removed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot re-enable a permanently removed member",
         )
+    if target.disabled_at is not None:
+        seats = _seat_count(db, for_update=True)
+        active_count = _active_member_count(db)
         if active_count >= seats:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -360,7 +370,9 @@ def remove_member(
             status_code=status.HTTP_409_CONFLICT,
             detail="At least one active owner is required",
         )
-    target.disabled_at = datetime.utcnow()
+    now = datetime.utcnow()
+    target.disabled_at = now
+    target.removed_at = now
     log_audit_event(
         db,
         actor_email=admin.email,
