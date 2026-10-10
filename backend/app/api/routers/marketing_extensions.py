@@ -18,10 +18,10 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_app_db, get_current_user
+from app.api.deps import get_app_db, get_current_user, require_owner
 from app.db.models.marketing import (
     ENROLLMENT_RUNNING_STATUSES,
     TASK_PLATFORMS,
@@ -48,6 +48,7 @@ from app.marketing.whatsapp import (
     parse_meta_webhook_events,
     parse_twilio_webhook_event,
     verify_meta_signature,
+    verify_twilio_signature,
 )
 
 router = APIRouter()
@@ -75,7 +76,7 @@ class MessagingKeysUpdateRequest(BaseModel):
 
 @router.get("/messaging-keys")
 def get_marketing_messaging_keys(
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     return get_messaging_key_status(db)
@@ -84,7 +85,7 @@ def get_marketing_messaging_keys(
 @router.put("/messaging-keys")
 def update_marketing_messaging_keys(
     payload: MessagingKeysUpdateRequest,
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     fields_set = payload.model_fields_set
@@ -98,14 +99,36 @@ def update_marketing_messaging_keys(
 # -------------------------------------------------------- inbound WhatsApp webhooks
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _record_inbound_whatsapp(db: Session, event: dict[str, Any]) -> bool:
-    """Match an inbound WhatsApp message to its outbound enrollment and persist it."""
+    """Match an inbound WhatsApp message to its outbound enrollment and persist it.
+
+    Scoped by provider and configured webhook-owning phone number / phone_number_id
+    so a cross-tenant or spoofed STOP cannot suppress another owner's leads.
+    """
     from_digits = normalize_phone_digits(event.get("from_phone"))
     if not from_digits:
         return False
     tail = from_digits[-9:] if len(from_digits) >= 9 else from_digits
+    provider = str(event.get("provider") or "").strip().lower() or None
 
-    outbound = db.execute(
+    # Scope by configured business phone number / phone_number_id when present (fail closed).
+    to_raw = str(event.get("to_phone") or "").strip()
+    if provider == "meta":
+        configured_id = (get_messaging_key(db, "metaWhatsappPhoneNumberId") or "").strip()
+        meta_phone_id = str(event.get("phone_number_id") or "").strip()
+        if configured_id and meta_phone_id != configured_id:
+            return False
+    elif provider == "twilio":
+        configured_from = normalize_phone_digits(get_messaging_key(db, "twilioWhatsappFrom"))
+        to_digits = normalize_phone_digits(to_raw)
+        if configured_from and to_digits != configured_from:
+            return False
+
+    base_stmt = (
         select(AutomationMessage, AutomationEnrollment, Automation, Result)
         .join(AutomationEnrollment, AutomationEnrollment.id == AutomationMessage.enrollment_id)
         .join(Automation, Automation.id == AutomationMessage.automation_id)
@@ -113,11 +136,25 @@ def _record_inbound_whatsapp(db: Session, event: dict[str, Any]) -> bool:
         .where(
             AutomationMessage.channel == "whatsapp",
             AutomationMessage.direction == "outbound",
-            AutomationMessage.recipient_phone.ilike(f"%{tail}"),
+            AutomationMessage.recipient_phone.ilike(f"%{_escape_like(tail)}", escape="\\"),
         )
-        .order_by(desc(AutomationMessage.sent_at))
-        .limit(1)
-    ).first()
+    )
+    if provider:
+        base_stmt = base_stmt.where(AutomationMessage.provider == provider)
+
+    # Prefer exact context/in_reply_to match when provided by Meta webhook.
+    in_reply_to = event.get("in_reply_to")
+    outbound = None
+    if in_reply_to:
+        outbound = db.execute(
+            base_stmt.where(AutomationMessage.provider_message_id == in_reply_to)
+            .order_by(desc(AutomationMessage.sent_at))
+            .limit(1)
+        ).first()
+    if outbound is None:
+        outbound = db.execute(
+            base_stmt.order_by(desc(AutomationMessage.sent_at)).limit(1)
+        ).first()
 
     if outbound is None:
         return False
@@ -223,10 +260,14 @@ async def receive_meta_whatsapp_webhook(
 ) -> dict:
     raw = await request.body()
     app_secret = get_messaging_key(db, "metaWhatsappAppSecret")
-    if app_secret:
-        sig = request.headers.get("X-Hub-Signature-256")
-        if not verify_meta_signature(raw, sig, app_secret):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="invalid signature")
+    if not app_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Meta WhatsApp webhook signing secret is not configured",
+        )
+    sig = request.headers.get("X-Hub-Signature-256")
+    if not verify_meta_signature(raw, sig, app_secret):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="invalid signature")
     try:
         payload = await request.json()
     except ValueError as exc:
@@ -243,7 +284,17 @@ async def receive_twilio_whatsapp_webhook(
     request: Request,
     db: Session = Depends(get_app_db),
 ) -> Response:
-    form = dict(await request.form())
+    auth_token = get_messaging_key(db, "twilioAuthToken")
+    if not auth_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Twilio auth token is not configured",
+        )
+    form_data = await request.form()
+    form = {k: str(v) for k, v in form_data.items()}
+    sig = request.headers.get("X-Twilio-Signature")
+    if not verify_twilio_signature(str(request.url), form, sig, auth_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="invalid signature")
     ev = parse_twilio_webhook_event(form)
     if ev:
         _record_inbound_whatsapp(db, ev)
@@ -397,25 +448,20 @@ def list_follow_up_tasks(
         except ValueError:
             return {"items": [], "total": 0, "openCount": 0}
 
-    rows = db.execute(stmt.order_by(desc(FollowUpTask.created_at))).all()
-    ql = (q or "").strip().lower()
+    ql = (q or "").strip()
     if ql:
-        rows = [
-            row
-            for row in rows
-            if ql
-            in " ".join(
-                [
-                    row[0].title or "",
-                    row[0].message_text or "",
-                    row[0].notes or "",
-                    (row[1].name if row[1] else "") or "",
-                    (row[2].name if row[2] else "") or "",
-                ]
-            ).lower()
-        ]
+        pattern = f"%{_escape_like(ql)}%"
+        stmt = stmt.where(
+            or_(
+                FollowUpTask.title.ilike(pattern, escape="\\"),
+                FollowUpTask.message_text.ilike(pattern, escape="\\"),
+                FollowUpTask.notes.ilike(pattern, escape="\\"),
+                Result.name.ilike(pattern, escape="\\"),
+                Automation.name.ilike(pattern, escape="\\"),
+            )
+        )
 
-    total = len(rows)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     open_count = (
         db.scalar(
             select(func.count())
@@ -424,7 +470,11 @@ def list_follow_up_tasks(
         )
         or 0
     )
-    page_rows = rows[(page - 1) * page_size : page * page_size]
+    page_rows = db.execute(
+        stmt.order_by(desc(FollowUpTask.created_at))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
     return {
         "total": total,
         "page": page,

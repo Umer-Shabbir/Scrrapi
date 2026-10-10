@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_app_db, get_current_user
+from app.api.deps import get_app_db, get_current_user, require_owner
 from app.core.config import get_settings
 from app.core.scheduling import InvalidCadence, next_run_after, validate_cadence
 from app.db.models.job import Job
@@ -35,6 +35,7 @@ from app.db.models.marketing import (
     AutomationStepLog,
     EmailAccount,
     EmailTemplate,
+    SocialAccount,
 )
 from app.db.models.result import Result
 from app.db.models.user import User
@@ -68,6 +69,7 @@ from app.marketing.gmail_oauth import (
     google_oauth_configured,
 )
 from app.marketing.graph import default_graph, index_graph, validate_graph
+from app.marketing.html_sanitize import sanitize_signature_html
 from app.marketing.mailers import (
     MailerError,
     OutboundEmail,
@@ -359,6 +361,13 @@ def _owned_accounts_map(db: Session, user: User) -> dict[str, str]:
     return {str(aid): provider for aid, provider in rows}
 
 
+def _owned_social_accounts_map(db: Session, user: User) -> dict[str, str]:
+    rows = db.execute(
+        select(SocialAccount.id, SocialAccount.platform).where(SocialAccount.owner_id == user.id)
+    ).all()
+    return {str(aid): platform for aid, platform in rows}
+
+
 def _account_dict(account: EmailAccount) -> dict[str, Any]:
     creds: dict[str, Any] = {}
     try:
@@ -438,6 +447,9 @@ _NODE_CATEGORY_MAP: dict[str, str] = {
     "verify_email_mx": "enrichment",
     "tech_fingerprint": "enrichment",
     "site_audit": "enrichment",
+    "facebook_scraper": "enrichment",
+    "instagram_scraper": "enrichment",
+    "linkedin_scraper": "enrichment",
     # AI
     "ai_icebreaker": "ai",
     "ai_qualifier": "ai",
@@ -951,7 +963,7 @@ def create_smtp_account(
         email_address=email_addr,
         sender_name=(payload.sender_name or "").strip() or None,
         signature_text=payload.signature_text,
-        signature_html=payload.signature_html,
+        signature_html=sanitize_signature_html(payload.signature_html),
         status=acc_status,
         credentials_encrypted=encrypt_json(creds),
         daily_send_limit=payload.daily_send_limit,
@@ -985,7 +997,7 @@ def update_email_account(
     if payload.signature_text is not None:
         account.signature_text = payload.signature_text
     if payload.signature_html is not None:
-        account.signature_html = payload.signature_html
+        account.signature_html = sanitize_signature_html(payload.signature_html)
     if payload.daily_send_limit is not None:
         account.daily_send_limit = payload.daily_send_limit
     if payload.min_send_interval_s is not None:
@@ -1423,7 +1435,10 @@ def create_automation(
 
     stats = _automation_stats(db, [auto.id]).get(auto.id, {})
     validation = validate_graph(
-        auto.graph_json, _owned_accounts_map(db, user), has_lead_set=bool(auto.lead_set_id)
+        auto.graph_json,
+        _owned_accounts_map(db, user),
+        has_lead_set=bool(auto.lead_set_id),
+        owned_social_accounts=_owned_social_accounts_map(db, user),
     )
     return _automation_dict(auto, ls, stats, include_graph=True, validation=validation)
 
@@ -1464,7 +1479,10 @@ def get_automation(
     ls = db.get(LeadSet, auto.lead_set_id) if auto.lead_set_id else None
     stats = _automation_stats(db, [auto.id]).get(auto.id, {})
     validation = validate_graph(
-        auto.graph_json, _owned_accounts_map(db, user), has_lead_set=bool(auto.lead_set_id)
+        auto.graph_json,
+        _owned_accounts_map(db, user),
+        has_lead_set=bool(auto.lead_set_id),
+        owned_social_accounts=_owned_social_accounts_map(db, user),
     )
     nodes_by_id, _ = index_graph(auto.graph_json or {})
     out = _automation_dict(auto, ls, stats, include_graph=True, validation=validation)
@@ -1526,7 +1544,10 @@ def update_automation(
     ls = db.get(LeadSet, auto.lead_set_id) if auto.lead_set_id else None
     stats = _automation_stats(db, [auto.id]).get(auto.id, {})
     validation = validate_graph(
-        auto.graph_json, _owned_accounts_map(db, user), has_lead_set=bool(auto.lead_set_id)
+        auto.graph_json,
+        _owned_accounts_map(db, user),
+        has_lead_set=bool(auto.lead_set_id),
+        owned_social_accounts=_owned_social_accounts_map(db, user),
     )
     nodes_by_id, _ = index_graph(auto.graph_json or {})
     out = _automation_dict(auto, ls, stats, include_graph=True, validation=validation)
@@ -1588,7 +1609,10 @@ def validate_automation_endpoint(
 ) -> dict:
     auto = _get_owned_automation(db, automation_id, user)
     return validate_graph(
-        auto.graph_json, _owned_accounts_map(db, user), has_lead_set=bool(auto.lead_set_id)
+        auto.graph_json,
+        _owned_accounts_map(db, user),
+        has_lead_set=bool(auto.lead_set_id),
+        owned_social_accounts=_owned_social_accounts_map(db, user),
     )
 
 
@@ -1600,7 +1624,10 @@ def start_automation(
 ) -> dict:
     auto = _get_owned_automation(db, automation_id, user)
     validation = validate_graph(
-        auto.graph_json, _owned_accounts_map(db, user), has_lead_set=bool(auto.lead_set_id)
+        auto.graph_json,
+        _owned_accounts_map(db, user),
+        has_lead_set=bool(auto.lead_set_id),
+        owned_social_accounts=_owned_social_accounts_map(db, user),
     )
     if not validation["valid"]:
         raise HTTPException(
@@ -1656,7 +1683,10 @@ def resume_automation(
 ) -> dict:
     auto = _get_owned_automation(db, automation_id, user)
     validation = validate_graph(
-        auto.graph_json, _owned_accounts_map(db, user), has_lead_set=bool(auto.lead_set_id)
+        auto.graph_json,
+        _owned_accounts_map(db, user),
+        has_lead_set=bool(auto.lead_set_id),
+        owned_social_accounts=_owned_social_accounts_map(db, user),
     )
     if not validation["valid"]:
         raise HTTPException(
@@ -2260,7 +2290,7 @@ def unsubscribe_post(token: str, db: Session = Depends(get_app_db)) -> dict:
 
 @router.get("/settings")
 def get_marketing_settings(
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     return get_alert_settings(db)
@@ -2269,21 +2299,27 @@ def get_marketing_settings(
 @router.put("/settings")
 def update_marketing_settings(
     payload: AlertSettingsRequest,
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
-    return save_alert_settings(
-        db,
-        webhook_url=payload.webhook_url,
-        alert_on_reply=payload.alert_on_reply,
-        alert_on_account_error=payload.alert_on_account_error,
-        alert_on_bounce_pause=payload.alert_on_bounce_pause,
-    )
+    try:
+        return save_alert_settings(
+            db,
+            webhook_url=payload.webhook_url,
+            alert_on_reply=payload.alert_on_reply,
+            alert_on_account_error=payload.alert_on_account_error,
+            alert_on_bounce_pause=payload.alert_on_bounce_pause,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/settings/test-alert")
 def test_marketing_alert_webhook(
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     ok = send_marketing_alert(
@@ -2302,7 +2338,7 @@ def test_marketing_alert_webhook(
 
 @router.get("/enrichment-keys")
 def get_marketing_enrichment_keys(
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     return get_enrichment_key_status(db)
@@ -2311,7 +2347,7 @@ def get_marketing_enrichment_keys(
 @router.put("/enrichment-keys")
 def update_marketing_enrichment_keys(
     payload: EnrichmentKeysUpdateRequest,
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     fields_set = payload.model_fields_set
