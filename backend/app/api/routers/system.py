@@ -21,10 +21,11 @@ Geo seed counts are still real, read live from the geo DB.
 import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime
+from functools import lru_cache
 from importlib.metadata import version as pkg_version
 
 import redis
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -39,6 +40,7 @@ from app.core.events import (
 from app.db.models.geo import City, Country, Region, ZipCode
 from app.db.models.job import Job, JobTarget
 from app.db.models.user import User
+from app.db.session import AppSessionLocal
 from app.workers.dispatch import count_waiting
 
 router = APIRouter()
@@ -66,10 +68,18 @@ def _ping_geo_db(geo_db: Session) -> dict:
         return {"status": "down", "error": str(exc)[:300]}
 
 
+@lru_cache(maxsize=1)
+def _get_redis_client() -> redis.Redis:
+    return redis.Redis.from_url(
+        settings.redis_url,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+    )
+
+
 def _ping_redis() -> dict:
     try:
-        client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2)
-        client.ping()
+        _get_redis_client().ping()
         return {"status": "up"}
     except Exception as exc:  # noqa: BLE001
         return {"status": "down", "error": str(exc)[:300]}
@@ -114,19 +124,36 @@ def _celery_worker_stats() -> tuple[dict, list[dict]]:
 
 @router.get("/")
 def system_health(
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_app_db),
     geo_db: Session = Depends(get_geo_db),
 ) -> dict:
+    is_owner = user.role == "owner"
     celery_status, workers = _celery_worker_stats()
+
+    def _sanitize_component(comp: dict) -> dict:
+        if is_owner or "error" not in comp:
+            return comp
+        return {"status": comp.get("status", "down")}
 
     components = {
         "api": {"status": "up"},  # answering this request is the check
-        "appDb": _ping_app_db(db),
-        "geoDb": _ping_geo_db(geo_db),
-        "redis": _ping_redis(),
-        "celeryWorkers": celery_status,
+        "appDb": _sanitize_component(_ping_app_db(db)),
+        "geoDb": _sanitize_component(_ping_geo_db(geo_db)),
+        "redis": _sanitize_component(_ping_redis()),
+        "celeryWorkers": _sanitize_component(celery_status),
     }
+
+    if not is_owner:
+        workers = [
+            {
+                "hostname": f"worker-{idx + 1}",
+                "activeTasks": w["activeTasks"],
+                "lastHeartbeat": w["lastHeartbeat"],
+                "online": w["online"],
+            }
+            for idx, w in enumerate(workers)
+        ]
 
     # QUEUED: every target sitting in "queued" status, whether or not it has
     # been handed to the broker yet -- the umbrella count. DISPATCHED narrows
@@ -180,28 +207,21 @@ async def system_events_stream(
     websocket: WebSocket,
     token: str = Query(...),
     after: str | None = Query(default=None),
-    db: Session = Depends(get_app_db),
 ) -> None:
     """Live event feed for the Dashboard's log panel -- every job *this user*
     can see, merged into one stream.
 
-    Same token-in-query-param auth as `WS /api/jobs/{id}/stream` (see that
-    endpoint's docstring for why). "Cross-job" does not mean "cross-user":
-    `GET /api/jobs` scopes the job list to `Job.created_by == user.id` (Team &
-    Roles is one shared workspace with per-user job ownership, not separate
-    tenants -- see User.role's column comment), so a viewer/operator who
-    can't see another user's job in their own list must not see it here
-    either. The underlying Redis stream has no such filter (`publish_job_event`
-    mirrors every job unconditionally, cheaply, from deep inside scraping code
-    that has no user in scope) -- so it's applied here instead, against a set
-    of owned job ids re-read periodically rather than once at connect, so a job
-    created after the socket opens still shows up without a reconnect.
+    Uses short-lived DB sessions inside the poll loop (always closed before
+    awaiting Redis/WebSocket I/O or sleeping) and periodically re-validates
+    the JWT and account status (`disabled_at`, `removed_at`).
     """
     try:
-        user = authenticate_ws_token(db, token)
+        with AppSessionLocal() as db:
+            user = authenticate_ws_token(db, token)
+            user_id = user.id
     except HTTPException as exc:
         reason = str(exc.detail).encode("utf-8")[:120].decode("utf-8", errors="ignore")
-        await websocket.close(code=1008, reason=reason)
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=reason)
         return
 
     await websocket.accept()
@@ -215,15 +235,30 @@ async def system_events_stream(
     REFRESH_EVERY_N_POLLS = 5
     try:
         while True:
+            revoked_reason: str | None = None
             if polls_since_refresh == 0:
-                db.expire_all()
-                owned_job_ids = {
-                    str(job_id)
-                    for job_id in db.execute(
-                        select(Job.id).where(Job.created_by == user.id)
-                    ).scalars()
-                }
+                with AppSessionLocal() as db:
+                    try:
+                        authenticate_ws_token(db, token)
+                    except HTTPException as exc:
+                        revoked_reason = (
+                            str(exc.detail).encode("utf-8")[:120].decode("utf-8", errors="ignore")
+                        )
+                    else:
+                        owned_job_ids = {
+                            str(job_id)
+                            for job_id in db.execute(
+                                select(Job.id).where(Job.created_by == user_id)
+                            ).scalars()
+                        }
             polls_since_refresh = (polls_since_refresh + 1) % REFRESH_EVERY_N_POLLS
+
+            if revoked_reason is not None:
+                with suppress(RuntimeError):
+                    await websocket.close(
+                        code=status.WS_1008_POLICY_VIOLATION, reason=revoked_reason
+                    )
+                return
 
             # Drain the stream up to caught-up in one tick (bounded) so an
             # existing backlog arrives together with real timestamps rather than

@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_app_db, get_current_user
+from app.api.deps import get_app_db, require_owner
 from app.core.audit import client_ip, log_audit_event
 from app.db.models.result import Result, ResultHistory
 from app.db.models.suppression import SuppressionEntry
@@ -60,6 +60,10 @@ def _normalize(kind: str, value: str) -> str:
     return value.strip()  # place: place_key is already a normalized hash
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _candidate_query(kind: str, value: str):
     """SQL pre-filter only -- narrows the table with a cheap LIKE/equality
     check, never the final word on a match. `result_is_suppressed` (exact,
@@ -71,11 +75,16 @@ def _candidate_query(kind: str, value: str):
     docstring on why blast radius has to be exact, not approximate.
     """
     if kind == "domain":
+        escaped = _escape_like(value)
         return select(Result).where(
-            or_(Result.website.ilike(f"%{value}"), Result.website.ilike(f"%{value}/%"))
+            or_(
+                Result.website.ilike(f"%{escaped}", escape="\\"),
+                Result.website.ilike(f"%{escaped}/%", escape="\\"),
+            )
         )
     if kind == "email":
-        return select(Result).where(Result.email.ilike(f"%{value}%"))
+        escaped = _escape_like(value)
+        return select(Result).where(Result.email.ilike(f"%{escaped}%", escape="\\"))
     return select(Result).where(Result.place_key == value)
 
 
@@ -89,7 +98,7 @@ def _matching_results(db: Session, kind: str, value: str) -> list[Result]:
 def preview_suppression(
     kind: str = Query(pattern="^(domain|email|place)$"),
     value: str = Query(min_length=1, max_length=255),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     """Row count a rule would remove, computed before the user opens the
@@ -105,7 +114,7 @@ def preview_suppression(
 @router.get("/")
 def list_suppression(
     kind: str = Query(pattern="^(domain|email|place)$"),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> list[dict]:
     entries = (
@@ -124,7 +133,7 @@ def list_suppression(
 def create_suppression(
     request: Request,
     payload: CreateSuppressionRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     normalized = _normalize(payload.kind, payload.value)
@@ -161,7 +170,7 @@ def create_suppression(
 def bulk_create_suppression(
     request: Request,
     payload: BulkSuppressionRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     """Add-one and bulk-paste/upload share this: the Add Entry Bar's single
@@ -208,7 +217,7 @@ def bulk_create_suppression(
 def delete_suppression(
     request: Request,
     entry_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> None:
     """Removes the rule going forward. Rows already deleted when the rule was

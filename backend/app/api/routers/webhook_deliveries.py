@@ -13,16 +13,18 @@ split). Both read the same `IntegrationConnection` row, neither writes to the
 other's tables.
 """
 
+import json
 import time
 import uuid
 from datetime import datetime, timedelta
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_app_db, get_current_user
+from app.api.deps import get_app_db, require_owner
 from app.db.models.integration import IntegrationConnection
 from app.db.models.user import User
 from app.db.models.webhook_delivery import (
@@ -33,6 +35,7 @@ from app.db.models.webhook_delivery import (
     WebhookDelivery,
     WebhookEndpointState,
 )
+from app.marketing.webhook import safe_httpx_request, validate_webhook_url
 
 router = APIRouter()
 
@@ -70,7 +73,15 @@ def _get_connection(db: Session, connection_id: str) -> IntegrationConnection:
     return conn
 
 
-def _get_state(db: Session, connection_id) -> WebhookEndpointState | None:
+def _get_state(
+    db: Session, connection_id, *, for_update: bool = False
+) -> WebhookEndpointState | None:
+    if for_update:
+        return db.execute(
+            select(WebhookEndpointState)
+            .where(WebhookEndpointState.connection_id == connection_id)
+            .with_for_update()
+        ).scalar_one_or_none()
     return db.get(WebhookEndpointState, connection_id)
 
 
@@ -143,22 +154,44 @@ def _delivery_dict(d: WebhookDelivery) -> dict:
 @router.get("/{connection_id}")
 def get_delivery_log(
     connection_id: str,
-    user: User = Depends(get_current_user),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     conn = _get_connection(db, connection_id)
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(WebhookDelivery)
+            .where(WebhookDelivery.connection_id == conn.id)
+        )
+        or 0
+    )
+    since = datetime.utcnow() - RECENT_WINDOW
+    failed_recent = (
+        db.scalar(
+            select(func.count())
+            .select_from(WebhookDelivery)
+            .where(
+                WebhookDelivery.connection_id == conn.id,
+                WebhookDelivery.succeeded.is_(False),
+                WebhookDelivery.created_at >= since,
+            )
+        )
+        or 0
+    )
     deliveries = (
         db.execute(
             select(WebhookDelivery)
             .where(WebhookDelivery.connection_id == conn.id)
             .order_by(WebhookDelivery.created_at.desc())
+            .offset(offset)
+            .limit(limit)
         )
         .scalars()
         .all()
     )
-
-    since = datetime.utcnow() - RECENT_WINDOW
-    failed_recent = sum(1 for d in deliveries if not d.succeeded and d.created_at >= since)
 
     config = conn.config or {}
     return {
@@ -166,26 +199,105 @@ def get_delivery_log(
         "url": config.get("url"),
         "endpointStatus": _endpoint_status(db, conn),
         "failedLast24h": failed_recent,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
         "deliveries": [_delivery_dict(d) for d in deliveries],
     }
 
 
 def _send(url: str, event: str, payload: dict) -> tuple[int | None, dict | None, str | None, int]:
-    """One synchronous delivery attempt. Same shape as integrations.py's
-    send_webhook_test_event -- a real POST, real outcome, no simulated result."""
+    """One synchronous delivery attempt with SSRF validation and capped response body."""
     started = time.monotonic()
+    safe_url, url_err = validate_webhook_url(url, resolve_dns=True)
+    if url_err or not safe_url:
+        duration_ms = round((time.monotonic() - started) * 1000)
+        return None, None, f"BlockedURL: {url_err}", duration_ms
     try:
-        response = httpx.post(url, json=payload, timeout=5.0)
+        response, raw_body = safe_httpx_request(
+            "POST",
+            safe_url,
+            json=payload,
+            timeout=5.0,
+            max_redirects=0,
+            max_bytes=64 * 1024,
+            resolve_dns=True,
+        )
         duration_ms = round((time.monotonic() - started) * 1000)
         body: dict | None
         try:
-            body = response.json()
+            parsed = json.loads(raw_body.decode("utf-8", errors="replace")) if raw_body else None
+            body = parsed if isinstance(parsed, dict) else None
         except ValueError:
             body = None
         return response.status_code, body, None, duration_ms
     except httpx.HTTPError as exc:
         duration_ms = round((time.monotonic() - started) * 1000)
         return None, None, exc.__class__.__name__, duration_ms
+
+
+def _snapshot_delivery(original: WebhookDelivery) -> dict:
+    return {
+        "connection_id": original.connection_id,
+        "event": original.event,
+        "attempt_max": original.attempt_max,
+        "request_headers": original.request_headers,
+        "request_body": original.request_body,
+    }
+
+
+def _persist_replay_result(
+    db: Session,
+    snapshot: dict,
+    *,
+    status_code: int | None,
+    response_body: dict | None,
+    error: str | None,
+    duration_ms: int,
+) -> WebhookDelivery:
+    succeeded = status_code is not None and 200 <= status_code < 300
+    conn_id = snapshot["connection_id"]
+    retry = WebhookDelivery(
+        connection_id=conn_id,
+        event=snapshot["event"],
+        status_code=status_code,
+        succeeded=succeeded,
+        attempt=snapshot["attempt_max"] + 1,
+        attempt_max=snapshot["attempt_max"] + 1,
+        duration_ms=duration_ms,
+        request_headers=snapshot["request_headers"],
+        request_body=snapshot["request_body"],
+        response_body=response_body,
+        error=error,
+        created_at=datetime.utcnow(),
+    )
+    db.add(retry)
+    db.flush()  # retry needs an id + committed created_at ordering before recounting the tail
+
+    if succeeded:
+        # A successful replay clears both back-off (derived) and a standing disable.
+        state = _get_state(db, conn_id, for_update=True)
+        if state and state.disabled_at:
+            state.disabled_at = None
+            state.disabled_reason = None
+    else:
+        consecutive = _consecutive_failures(db, conn_id)
+        if consecutive >= DISABLE_THRESHOLD:
+            state = _get_state(db, conn_id, for_update=True)
+            if state is None:
+                try:
+                    with db.begin_nested():
+                        state = WebhookEndpointState(connection_id=conn_id)
+                        db.add(state)
+                        db.flush()
+                except IntegrityError:
+                    state = _get_state(db, conn_id, for_update=True)
+            if state is not None and not state.disabled_at:
+                state.disabled_at = datetime.utcnow()
+                state.disabled_reason = f"{consecutive} consecutive delivery failures"
+
+    db.commit()
+    return retry
 
 
 def _replay_one(
@@ -199,56 +311,27 @@ def _replay_one(
             detail="This webhook has no endpoint URL configured",
         )
 
+    snapshot = _snapshot_delivery(original)
+    # Release any active read transaction before making the outbound HTTP call.
+    db.commit()
     status_code, response_body, error, duration_ms = _send(
-        url, original.event, original.request_body
+        url, snapshot["event"], snapshot["request_body"]
     )
-    succeeded = status_code is not None and 200 <= status_code < 300
-
-    retry = WebhookDelivery(
-        connection_id=conn.id,
-        event=original.event,
+    return _persist_replay_result(
+        db,
+        snapshot,
         status_code=status_code,
-        succeeded=succeeded,
-        attempt=original.attempt_max + 1,
-        attempt_max=original.attempt_max + 1,
-        duration_ms=duration_ms,
-        request_headers=original.request_headers,
-        request_body=original.request_body,
         response_body=response_body,
         error=error,
-        created_at=datetime.utcnow(),
+        duration_ms=duration_ms,
     )
-    db.add(retry)
-    db.flush()  # retry needs an id + committed created_at ordering before recounting the tail
-
-    if succeeded:
-        # A successful replay is the one thing that clears both back-off
-        # (derived, clears itself once this row is the new tail) and a
-        # standing disable.
-        state = _get_state(db, conn.id)
-        if state and state.disabled_at:
-            state.disabled_at = None
-            state.disabled_reason = None
-    else:
-        consecutive = _consecutive_failures(db, conn.id)
-        if consecutive >= DISABLE_THRESHOLD:
-            state = _get_state(db, conn.id)
-            if state is None:
-                state = WebhookEndpointState(connection_id=conn.id)
-                db.add(state)
-            if not state.disabled_at:
-                state.disabled_at = datetime.utcnow()
-                state.disabled_reason = f"{consecutive} consecutive delivery failures"
-
-    db.commit()
-    return retry
 
 
 @router.post("/{connection_id}/replay/{delivery_id}")
 def replay_delivery(
     connection_id: str,
     delivery_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     conn = _get_connection(db, connection_id)
@@ -282,7 +365,7 @@ def replay_delivery(
 @router.post("/{connection_id}/replay-failed")
 def replay_all_failed(
     connection_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     conn = _get_connection(db, connection_id)
@@ -291,6 +374,13 @@ def replay_all_failed(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This webhook is disabled -- re-enable it before replaying",
+        )
+    config = conn.config or {}
+    url = config.get("url")
+    if not url:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This webhook has no endpoint URL configured",
         )
 
     since = datetime.utcnow() - RECENT_WINDOW
@@ -308,8 +398,24 @@ def replay_all_failed(
         .scalars()
         .all()
     )
+    snapshots = [_snapshot_delivery(d) for d in failed]
+    # End the DB transaction before running outbound HTTP requests.
+    db.commit()
 
-    retried = [_replay_one(db, conn, d) for d in failed]
+    outcomes = [
+        (snap, *_send(url, snap["event"], snap["request_body"])) for snap in snapshots
+    ]
+    retried = [
+        _persist_replay_result(
+            db,
+            snap,
+            status_code=status_code,
+            response_body=response_body,
+            error=error,
+            duration_ms=duration_ms,
+        )
+        for snap, status_code, response_body, error, duration_ms in outcomes
+    ]
     return {
         "replayed": len(retried),
         "succeeded": sum(1 for r in retried if r.succeeded),
@@ -320,11 +426,11 @@ def replay_all_failed(
 @router.post("/{connection_id}/re-enable")
 def re_enable_webhook(
     connection_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     conn = _get_connection(db, connection_id)
-    state = _get_state(db, conn.id)
+    state = _get_state(db, conn.id, for_update=True)
     if state is None or not state.disabled_at:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="This webhook is not disabled"
