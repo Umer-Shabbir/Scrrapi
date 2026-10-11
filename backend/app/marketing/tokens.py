@@ -104,6 +104,73 @@ TOKEN_CATALOG: list[dict[str, str]] = [
     {"token": "twitter", "label": "Twitter / X", "group": "Social", "example": "https://x.com/acme"},
     {"token": "youtube", "label": "YouTube", "group": "Social", "example": "https://youtube.com/@acme"},
     {"token": "tiktok", "label": "TikTok", "group": "Social", "example": "https://tiktok.com/@acme"},
+    # Social Enrichment (from Facebook / Instagram / LinkedIn Scraper nodes)
+    {
+        "token": "fb_bio",
+        "label": "Facebook Bio",
+        "group": "Social",
+        "example": "Family-owned plumbing since 1998.",
+    },
+    {
+        "token": "fb_followers",
+        "label": "Facebook Followers",
+        "group": "Social",
+        "example": "1240",
+    },
+    {
+        "token": "fb_category",
+        "label": "Facebook Category",
+        "group": "Social",
+        "example": "Plumbing Service",
+    },
+    {
+        "token": "fb_latest_post",
+        "label": "Facebook Latest Post Date",
+        "group": "Social",
+        "example": "2026-12-20",
+    },
+    {
+        "token": "ig_bio",
+        "label": "Instagram Bio",
+        "group": "Social",
+        "example": "24/7 emergency plumbing in Austin",
+    },
+    {
+        "token": "ig_followers",
+        "label": "Instagram Followers",
+        "group": "Social",
+        "example": "4300",
+    },
+    {
+        "token": "ig_posts_count",
+        "label": "Instagram Posts Count",
+        "group": "Social",
+        "example": "88",
+    },
+    {
+        "token": "li_headline",
+        "label": "LinkedIn Headline",
+        "group": "Social",
+        "example": "Commercial & Residential Plumbing",
+    },
+    {
+        "token": "li_industry",
+        "label": "LinkedIn Industry",
+        "group": "Social",
+        "example": "Construction",
+    },
+    {
+        "token": "li_employees",
+        "label": "LinkedIn Employees",
+        "group": "Social",
+        "example": "11-50 employees",
+    },
+    {
+        "token": "li_followers",
+        "label": "LinkedIn Followers",
+        "group": "Social",
+        "example": "850",
+    },
     # Sender
     {"token": "sender_name", "label": "Sender Name", "group": "Sender", "example": "Alex Rivera"},
     {
@@ -171,6 +238,11 @@ def _fmt(value: object) -> str:
 def build_lead_context(result: Result, account: EmailAccount | None = None) -> dict[str, str]:
     """Build the lowercase token -> string lookup dict for a lead Result."""
     primary_email = extract_primary_email(result.email) or ""
+    raw_soc = getattr(result, "social_enrichment_json", None)
+    soc = raw_soc if isinstance(raw_soc, dict) else {}
+    fb = soc.get("facebook") if isinstance(soc.get("facebook"), dict) else {}
+    ig = soc.get("instagram") if isinstance(soc.get("instagram"), dict) else {}
+    li = soc.get("linkedin") if isinstance(soc.get("linkedin"), dict) else {}
     return {
         "name": _fmt(result.name),
         "category": _fmt(result.category),
@@ -199,6 +271,17 @@ def build_lead_context(result: Result, account: EmailAccount | None = None) -> d
         "twitter": _fmt(result.twitter),
         "youtube": _fmt(result.youtube),
         "tiktok": _fmt(result.tiktok),
+        "fb_bio": _fmt(fb.get("bio")),
+        "fb_followers": _fmt(fb.get("followers")),
+        "fb_category": _fmt(fb.get("category")),
+        "fb_latest_post": _fmt(fb.get("latestPostDate")),
+        "ig_bio": _fmt(ig.get("bio")),
+        "ig_followers": _fmt(ig.get("followers")),
+        "ig_posts_count": _fmt(ig.get("postsCount")),
+        "li_headline": _fmt(li.get("headline")),
+        "li_industry": _fmt(li.get("industry")),
+        "li_employees": _fmt(li.get("employees")),
+        "li_followers": _fmt(li.get("followers")),
         "sender_name": _fmt(account.sender_name or account.email_address) if account else "",
         "sender_email": _fmt(account.email_address) if account else "",
     }

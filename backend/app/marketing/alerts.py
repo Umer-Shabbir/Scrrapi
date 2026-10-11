@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import httpx
 from sqlalchemy.orm import Session
 
 from app.db.models.setting import AppSetting
 from app.marketing.time_utils import utc_now
+from app.marketing.webhook import safe_httpx_request, validate_webhook_url
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,14 @@ def save_alert_settings(
     alert_on_bounce_pause: bool | None = None,
 ) -> dict[str, Any]:
     if webhook_url is not None:
-        _set_val(db, ALERT_WEBHOOK_URL_KEY, webhook_url.strip())
+        cleaned = webhook_url.strip()
+        if cleaned:
+            safe_url, err = validate_webhook_url(cleaned, resolve_dns=True)
+            if err or not safe_url:
+                raise ValueError(err or "Invalid webhook URL")
+            _set_val(db, ALERT_WEBHOOK_URL_KEY, safe_url)
+        else:
+            _set_val(db, ALERT_WEBHOOK_URL_KEY, "")
     if alert_on_reply is not None:
         _set_val(db, ALERT_ON_REPLY_KEY, "true" if alert_on_reply else "false")
     if alert_on_account_error is not None:
@@ -80,7 +87,15 @@ def send_marketing_alert(
     """Best-effort JSON webhook POST compatible with Slack, Discord, and Zapier."""
     cfg = get_alert_settings(db)
     url = cfg["webhookUrl"]
-    if not url or not url.lower().startswith(("https://", "http://")):
+    if not url:
+        return False
+    safe_url, url_err = validate_webhook_url(url, resolve_dns=True)
+    if url_err or not safe_url:
+        logger.warning(
+            "marketing alert webhook blocked by SSRF check: %s",
+            url_err,
+            extra={"event": event},
+        )
         return False
     if event == "reply" and not cfg["alertOnReply"]:
         return False
@@ -98,9 +113,16 @@ def send_marketing_alert(
         "timestamp": utc_now().isoformat() + "Z",
     }
     try:
-        with httpx.Client(timeout=8.0) as client:
-            resp = client.post(url, json=body)
-            return resp.status_code < 400
+        resp, _ = safe_httpx_request(
+            "POST",
+            safe_url,
+            json=body,
+            timeout=8.0,
+            max_redirects=0,
+            max_bytes=64 * 1024,
+            resolve_dns=True,
+        )
+        return resp.status_code < 400
     except Exception:  # noqa: BLE001 -- alerts must never break email engine
         logger.warning("marketing alert webhook failed", exc_info=True, extra={"event": event})
         return False
