@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models.setting import AppSetting
+from app.marketing.crypto import CredentialCryptoError, decrypt_secret, encrypt_secret
 from app.marketing.time_utils import utc_now
+
+_ENC_PREFIX = "enc:v1:"
 
 # (api_field, app_setting_key, settings_attr, group, is_secret)
 MESSAGING_KEY_SPECS: list[tuple[str, str, str, str, bool]] = [
@@ -69,15 +72,30 @@ MESSAGING_KEY_SPECS: list[tuple[str, str, str, str, bool]] = [
 _BY_API_FIELD = {spec[0]: spec for spec in MESSAGING_KEY_SPECS}
 
 
+def _read_setting_value(raw: str | None, is_secret: bool) -> str | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if is_secret and cleaned.startswith(_ENC_PREFIX):
+        try:
+            return decrypt_secret(cleaned[len(_ENC_PREFIX) :]).strip() or None
+        except CredentialCryptoError:
+            return None
+    # Backward-compatible read for legacy plaintext rows until re-saved.
+    return cleaned
+
+
 def get_messaging_key(db: Session, api_field: str) -> str | None:
     """Resolve a messaging/integration value from AppSetting first, falling back to env."""
     spec = _BY_API_FIELD.get(api_field)
     if spec is None:
         return None
-    _, db_key, env_attr, _, _ = spec
+    _, db_key, env_attr, _, is_secret = spec
     row = db.get(AppSetting, db_key)
     if row is not None and row.value.strip():
-        return row.value.strip()
+        return _read_setting_value(row.value, is_secret)
     val = getattr(get_settings(), env_attr, None)
     return val.strip() if isinstance(val, str) and val.strip() else None
 
@@ -86,17 +104,19 @@ def set_messaging_key(db: Session, api_field: str, value: str | None) -> None:
     spec = _BY_API_FIELD.get(api_field)
     if spec is None:
         raise ValueError(f"Unknown messaging key: {api_field}")
-    _, db_key, _, _, _ = spec
+    _, db_key, _, _, is_secret = spec
     cleaned = (value or "").strip()
     row = db.get(AppSetting, db_key)
     if not cleaned:
         if row is not None:
             db.delete(row)
-    elif row is None:
-        db.add(AppSetting(key=db_key, value=cleaned, updated_at=utc_now()))
     else:
-        row.value = cleaned
-        row.updated_at = utc_now()
+        stored = f"{_ENC_PREFIX}{encrypt_secret(cleaned)}" if is_secret else cleaned
+        if row is None:
+            db.add(AppSetting(key=db_key, value=stored, updated_at=utc_now()))
+        else:
+            row.value = stored
+            row.updated_at = utc_now()
     db.commit()
 
 
@@ -113,7 +133,7 @@ def get_messaging_key_status(db: Session) -> dict[str, object]:
     keys: dict[str, dict[str, object]] = {}
     for api_field, db_key, env_attr, group, is_secret in MESSAGING_KEY_SPECS:
         row = db.get(AppSetting, db_key)
-        db_val = row.value.strip() if row is not None and row.value.strip() else None
+        db_val = _read_setting_value(row.value if row is not None else None, is_secret)
         env_raw = getattr(get_settings(), env_attr, None)
         env_val = env_raw.strip() if isinstance(env_raw, str) and env_raw.strip() else None
         effective = db_val or env_val

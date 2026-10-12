@@ -112,7 +112,7 @@ def send_unipile_dm(
     base = dsn.strip().rstrip("/")
     if not base.startswith(("http://", "https://")):
         base = f"https://{base}"
-    safe_base, url_err = validate_webhook_url(base, resolve_dns=False)
+    safe_base, url_err = validate_webhook_url(base, resolve_dns=True)
     if url_err or not safe_base:
         return {
             "ok": False,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -92,6 +93,21 @@ def verify_meta_signature(raw_body: bytes, signature_header: str | None, app_sec
     expected = "sha256=" + hmac.new(
         app_secret.encode("utf-8"), raw_body, hashlib.sha256
     ).hexdigest()
+    return hmac.compare_digest(expected, signature_header.strip())
+
+
+def verify_twilio_signature(
+    url: str,
+    form_params: dict[str, Any],
+    signature_header: str | None,
+    auth_token: str,
+) -> bool:
+    """Verify Twilio `X-Twilio-Signature` header using HMAC-SHA1 (fail-closed)."""
+    if not signature_header or not auth_token or not url:
+        return False
+    s = url + "".join(f"{k}{form_params[k]}" for k in sorted(form_params))
+    digest = hmac.new(auth_token.encode("utf-8"), s.encode("utf-8"), hashlib.sha1).digest()
+    expected = base64.b64encode(digest).decode("ascii")
     return hmac.compare_digest(expected, signature_header.strip())
 
 
@@ -400,7 +416,8 @@ def parse_meta_webhook_events(payload: dict[str, Any]) -> list[dict[str, Any]]:
         for change in entry.get("changes") or []:
             value = change.get("value") or {}
             metadata = value.get("metadata") or {}
-            to_phone = metadata.get("display_phone_number") or metadata.get("phone_number_id")
+            phone_number_id = metadata.get("phone_number_id")
+            to_phone = metadata.get("display_phone_number") or phone_number_id
             for msg in value.get("messages") or []:
                 if not isinstance(msg, dict):
                     continue
@@ -427,6 +444,7 @@ def parse_meta_webhook_events(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "provider": "meta",
                         "from_phone": f"+{digits}" if digits else str(from_raw or ""),
                         "to_phone": str(to_phone or ""),
+                        "phone_number_id": str(phone_number_id or "") or None,
                         "body": body,
                         "provider_message_id": str(msg.get("id") or "") or None,
                         "in_reply_to": str((msg.get("context") or {}).get("id") or "") or None,

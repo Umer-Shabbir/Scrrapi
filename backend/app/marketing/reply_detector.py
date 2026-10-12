@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models.marketing import (
@@ -34,6 +35,8 @@ from app.marketing.time_utils import utc_now
 
 logger = logging.getLogger(__name__)
 
+_MAX_IMAP_MESSAGE_BYTES = 5 * 1024 * 1024  # 5 MiB cap before BODY.PEEK[]
+_RFC822_SIZE_RE = re.compile(rb"RFC822\.SIZE\s+(\d+)", re.IGNORECASE)
 _MSG_ID_RE = re.compile(r"<[^>]+>")
 _BOUNCE_SENDER_TOKENS = ("mailer-daemon", "postmaster", "mail-daemon", "no-reply@googlemail")
 _BOUNCE_SUBJECT_TOKENS = (
@@ -150,7 +153,12 @@ def apply_detected_event(
         status="replied" if direction == "inbound" else "bounced",
         sent_at=now,
     )
-    db.add(msg)
+    try:
+        with db.begin_nested():
+            db.add(msg)
+            db.flush()
+    except IntegrityError:
+        return False
 
     if direction == "inbound":
         if enrollment.replied_at is None:
@@ -320,6 +328,8 @@ def _poll_gmail_oauth(
                         bounces += 1
                     else:
                         replies += 1
+            # Commit per thread to avoid holding one long DB transaction across all polls
+            db.commit()
 
     return {"replies": replies, "bounces": bounces}
 
@@ -353,6 +363,19 @@ def _poll_imap(
 
         msg_nums = data[0].split()[-200:]  # bound each poll tick
         for num in msg_nums:
+            size_status, size_data = client.fetch(num, "(RFC822.SIZE)")
+            if size_status == "OK" and size_data:
+                raw_size_meta = (
+                    size_data[0]
+                    if isinstance(size_data[0], (bytes, bytearray))
+                    else (size_data[0][0] if isinstance(size_data[0], tuple) else b"")
+                )
+                size_match = _RFC822_SIZE_RE.search(bytes(raw_size_meta))
+                if size_match and int(size_match.group(1)) > _MAX_IMAP_MESSAGE_BYTES:
+                    logger.warning(
+                        "skipping oversized IMAP message (%s bytes)", size_match.group(1)
+                    )
+                    continue
             fetch_status, fetched = client.fetch(num, "(BODY.PEEK[])")
             if fetch_status != "OK" or not fetched:
                 continue

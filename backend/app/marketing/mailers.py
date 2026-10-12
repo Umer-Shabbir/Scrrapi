@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from app.core.config import get_settings
 from app.marketing.crypto import decrypt_json, encrypt_json
 from app.marketing.gmail_oauth import GmailOAuthError, ensure_valid_gmail_creds
 
@@ -157,6 +158,8 @@ def _open_smtp(creds: dict[str, Any]) -> smtplib.SMTP:
         raise MailerError("SMTP host is missing")
     port = _parse_mail_port(creds.get("smtp_port"), 587, "SMTP")
     security = _normalize_mail_security(creds.get("smtp_security"), "starttls")
+    if security == "none" and get_settings().env.strip().lower() == "production":
+        raise MailerError("Plaintext SMTP (security='none') is disallowed in production")
     username = str(creds.get("smtp_username") or "").strip()
     password = str(creds.get("smtp_password") or "")
 
@@ -275,9 +278,11 @@ def open_imap(creds: dict[str, Any]) -> imaplib.IMAP4:
 
     ctx = ssl.create_default_context()
     if security == "ssl":
-        client: imaplib.IMAP4 = imaplib.IMAP4_SSL(host, port, ssl_context=ctx)
+        client: imaplib.IMAP4 = imaplib.IMAP4_SSL(
+            host, port, ssl_context=ctx, timeout=_DEFAULT_TIMEOUT_S
+        )
     else:
-        client = imaplib.IMAP4(host, port)
+        client = imaplib.IMAP4(host, port, timeout=_DEFAULT_TIMEOUT_S)
     try:
         if security == "starttls":
             client.starttls(ssl_context=ctx)
