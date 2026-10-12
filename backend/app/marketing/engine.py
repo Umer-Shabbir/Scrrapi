@@ -21,7 +21,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.runtime_settings import get_score_weights
@@ -74,6 +74,10 @@ from app.marketing.mailers import MailerError, OutboundEmail, send_for_account
 from app.marketing.score_ops import apply_lead_score_op
 from app.marketing.sheets_append import execute_sheets_append_node
 from app.marketing.social_dm import execute_social_dm_node
+from app.marketing.social_scrapers import (
+    SOCIAL_SCRAPER_NODE_TYPES,
+    execute_social_scraper_node,
+)
 from app.marketing.time_utils import utc_now
 from app.marketing.tokens import build_lead_context, extract_primary_email, render_template
 from app.marketing.unsubscribe import build_unsubscribe_url
@@ -676,6 +680,11 @@ def _select_sender_account(
         candidate = pool[idx]
         allowed, retry_at = can_account_send(candidate, now_utc)
         if allowed:
+            db.execute(
+                update(Automation)
+                .where(Automation.id == automation.id)
+                .values(rotation_index=(idx + 1) % len(pool))
+            )
             automation.rotation_index = (idx + 1) % len(pool)
             return candidate, None, None
         if retry_at and (earliest_retry is None or retry_at < earliest_retry):
@@ -779,6 +788,10 @@ def evaluate_condition(
         return last_outcome == "skipped"
     if rule == "parent_failed":
         return last_outcome == "failed"
+    if rule == "social_needs_reauth":
+        return last_outcome == "needs_reauth"
+    if rule == "social_rate_limited":
+        return last_outcome == "rate_limited"
 
     # Specialized enrichment rules
     if rule == "email_is_generic":
@@ -983,15 +996,27 @@ def _complete_enrollment(
     )
 
 
-def _pick_ab_variant(automation: Automation, data: dict[str, Any]) -> str:
+def _pick_ab_variant(
+    automation: Automation, data: dict[str, Any], db: Session | None = None
+) -> str:
     raw = data.get("variantAPercent")
     try:
         pct_a = int(raw) if raw is not None and raw != "" else 50
     except (TypeError, ValueError):
         pct_a = 50
     pct_a = max(1, min(99, pct_a))
-    counter = int(automation.ab_counter or 0)
-    automation.ab_counter = counter + 1
+    if db is not None:
+        db.execute(
+            update(Automation)
+            .where(Automation.id == automation.id)
+            .values(ab_counter=func.coalesce(Automation.ab_counter, 0) + 1)
+        )
+        new_val = db.scalar(select(Automation.ab_counter).where(Automation.id == automation.id))
+        counter = max(0, int(new_val or 1) - 1)
+        automation.ab_counter = int(new_val or 1)
+    else:
+        counter = int(automation.ab_counter or 0)
+        automation.ab_counter = counter + 1
     bucket = (counter * 37) % 100  # gcd(37, 100) == 1 -> exact split per 100 leads
     return "a" if bucket < pct_a else "b"
 
@@ -1046,11 +1071,30 @@ def _fire_webhook_node(
     timeout_s = clamp_webhook_timeout(data.get("timeoutSeconds"))
     overwrite = bool(data.get("overwrite", True))
 
+    max_resp_bytes = 512 * 1024
     try:
         with httpx.Client(timeout=timeout_s, follow_redirects=False) as client:
-            resp = client.request(method, url, json=body_obj, headers=headers)
-        resp_text = str(resp.text if isinstance(resp.text, str) else "")[:1000]
-        status_code = resp.status_code if isinstance(resp.status_code, int) else 0
+            if hasattr(client, "stream"):
+                with client.stream(method, url, json=body_obj, headers=headers) as resp:
+                    status_code = resp.status_code if isinstance(resp.status_code, int) else 0
+                    chunks: list[bytes] = []
+                    total = 0
+                    for chunk in resp.iter_bytes():
+                        if not chunk:
+                            continue
+                        rem = max_resp_bytes - total
+                        if rem <= 0:
+                            break
+                        chunks.append(chunk[:rem])
+                        total += min(len(chunk), rem)
+                    raw_body = b"".join(chunks)
+                resp_text = raw_body.decode("utf-8", errors="replace")[:1000]
+                parsed_bytes: bytes | None = raw_body
+            else:
+                resp = client.request(method, url, json=body_obj, headers=headers)
+                resp_text = str(resp.text if isinstance(resp.text, str) else "")[:1000]
+                status_code = resp.status_code if isinstance(resp.status_code, int) else 0
+                parsed_bytes = None
         if 300 <= status_code < 400:
             return (
                 False,
@@ -1070,7 +1114,7 @@ def _fire_webhook_node(
         resp_map = data.get("saveResponseFields")
         if isinstance(resp_map, dict) and resp_map:
             try:
-                parsed = resp.json()
+                parsed = json.loads(parsed_bytes) if parsed_bytes is not None else resp.json()
             except (ValueError, TypeError):
                 parsed = None
             if isinstance(parsed, dict):
@@ -1141,7 +1185,7 @@ def _execute_single_node_step(
         if saved in {"a", "b"}:
             variant = saved
         else:
-            variant = _pick_ab_variant(automation, data)
+            variant = _pick_ab_variant(automation, data, db=db)
             node_state[ab_key] = variant
         enrollment.variant = variant
         node_state["last_node"] = {
@@ -1598,6 +1642,91 @@ def _execute_single_node_step(
         enrollment.updated_at = now_utc
         return ("moved", nxt, "default", "active")
 
+    if ntype in SOCIAL_SCRAPER_NODE_TYPES:
+        sc_res = execute_social_scraper_node(
+            db,
+            automation=automation,
+            enrollment=enrollment,
+            result=result,
+            node_type=ntype,
+            data=data,
+            now_utc=now_utc,
+        )
+        outcome = sc_res["outcome"]
+        summary = sc_res["summary"]
+        retry_at = sc_res.get("retry_at")
+
+        if outcome == "deferred":
+            enrollment.status = "waiting"
+            enrollment.current_node_id = node_id
+            enrollment.next_execute_at = retry_at or (now_utc + timedelta(minutes=2))
+            enrollment.updated_at = now_utc
+            return ("waiting", node_id, "default", "waiting")
+
+        if retry_at is not None and outcome in {"needs_reauth", "rate_limited"}:
+            enrollment.last_error = str(sc_res.get("error") or summary)[:500]
+            node_state["last_node"] = {
+                "id": node_id,
+                "type": ntype,
+                "outcome": outcome,
+                "ok": False,
+                "summary": summary,
+            }
+            enrollment.node_state_json = node_state
+            _log_step(
+                db,
+                automation_id=automation.id,
+                enrollment_id=enrollment.id,
+                node_id=node_id,
+                node_type=ntype,
+                outcome=outcome,
+                summary=summary,
+                details=sc_res.get("details") or {},
+                now_utc=now_utc,
+            )
+            enrollment.status = "waiting"
+            enrollment.current_node_id = node_id
+            enrollment.next_execute_at = retry_at
+            enrollment.updated_at = now_utc
+            return ("waiting", node_id, "default", "waiting")
+
+        if outcome in {"failed", "needs_reauth", "rate_limited"}:
+            enrollment.last_error = str(sc_res.get("error") or summary)[:500]
+        node_state["last_node"] = {
+            "id": node_id,
+            "type": ntype,
+            "outcome": outcome,
+            "ok": outcome == "enriched",
+            "summary": summary,
+        }
+        enrollment.node_state_json = node_state
+        _log_step(
+            db,
+            automation_id=automation.id,
+            enrollment_id=enrollment.id,
+            node_id=node_id,
+            node_type=ntype,
+            outcome=outcome,
+            summary=summary,
+            details=sc_res.get("details") or {},
+            now_utc=now_utc,
+        )
+        nxt = next_node_id(outgoing_by_source, node_id)
+        if not nxt:
+            _complete_enrollment(
+                db,
+                automation,
+                enrollment,
+                node_id,
+                ntype,
+                f"Completed after {summary}",
+                now_utc,
+            )
+            return ("terminal", None, "", "completed")
+        enrollment.status = "active"
+        enrollment.updated_at = now_utc
+        return ("moved", nxt, "default", "active")
+
     if ntype == "sheets_append":
         sh_res = execute_sheets_append_node(
             db,
@@ -1916,11 +2045,32 @@ def _execute_single_node_step(
             enrollment.next_execute_at = retry_at
             return ("retry_in_batch", retry_at, "", "waiting")
 
-        # Success
-        account.sent_today_date = now_utc.date()
-        account.sent_today_count = (account.sent_today_count or 0) + 1
+        # Success — atomic SQL increment (resetting on day rollover) avoids lost updates
+        today = now_utc.date()
+        db.execute(
+            update(EmailAccount)
+            .where(EmailAccount.id == account.id)
+            .values(
+                sent_today_date=today,
+                sent_today_count=case(
+                    (
+                        EmailAccount.sent_today_date == today,
+                        func.coalesce(EmailAccount.sent_today_count, 0) + 1,
+                    ),
+                    else_=1,
+                ),
+                last_sent_at=now_utc,
+                last_error=None,
+            )
+        )
+        account.sent_today_date = today
+        account.sent_today_count = (
+            db.scalar(select(EmailAccount.sent_today_count).where(EmailAccount.id == account.id))
+            or 0
+        )
         account.last_sent_at = now_utc
         account.last_error = None
+        enrollment.attempts = 0
         enrollment.last_error = None
         enrollment.last_account_id = account.id
         node_state["last_node"] = {
@@ -2174,6 +2324,25 @@ def _prepare_enrollment_for_step(
     return result
 
 
+def _persist_runtime_merge(db: Session, automation: Automation, runtime: dict[str, Any]) -> None:
+    """Persist runtime changes without clobbering concurrent external `paused` toggles."""
+    fresh_raw = db.scalar(
+        select(Automation.node_runtime_json).where(Automation.id == automation.id)
+    )
+    merged = clone_runtime_dict(fresh_raw if isinstance(fresh_raw, dict) else {})
+    for nid, entry in runtime.items():
+        if not isinstance(entry, dict):
+            continue
+        cur = merged.get(nid)
+        if isinstance(cur, dict) and "paused" in cur:
+            updated = dict(entry)
+            updated["paused"] = cur["paused"]
+            merged[nid] = updated
+        else:
+            merged[nid] = dict(entry)
+    automation.node_runtime_json = merged
+
+
 def run_automation_batch(
     db: Session,
     automation: Automation,
@@ -2185,6 +2354,11 @@ def run_automation_batch(
     backpressure caps (`maxOutboxBatches` / `strict_wait`), and partial-batch timeouts.
     """
     now = now_utc or utc_now()
+    locked = db.execute(
+        select(Automation).where(Automation.id == automation.id).with_for_update()
+    ).scalar_one_or_none()
+    if locked is not None:
+        automation = locked
     if automation.status != "active":
         return {"processed": 0, "enrolled": 0, "batchesCompleted": 0, "status": automation.status}
 
@@ -2241,6 +2415,7 @@ def run_automation_batch(
                 AutomationEnrollment.id == AutomationNodeQueue.enrollment_id,
             )
             .where(AutomationNodeQueue.automation_id == automation.id)
+            .limit(500)
         ).all()
         for q_row, enr in rows:
             if enr.status not in ENROLLMENT_RUNNING_STATUSES:
@@ -2259,7 +2434,7 @@ def run_automation_batch(
                 _record("completed")
 
     def _fetch_node_rows(
-        node_id: str, states: tuple[str, ...]
+        node_id: str, states: tuple[str, ...], *, max_rows: int = 200
     ) -> list[tuple[AutomationNodeQueue, AutomationEnrollment]]:
         return list(
             db.execute(
@@ -2281,24 +2456,28 @@ def run_automation_batch(
                     AutomationEnrollment.enrolled_at.asc(),
                     AutomationEnrollment.id.asc(),
                 )
+                .limit(max_rows)
             ).all()
         )
 
     def _fetch_pullable_rows(
-        node_id: str,
+        node_id: str, *, max_rows: int = 200
     ) -> list[tuple[AutomationNodeQueue, AutomationEnrollment]]:
         """Return queued items ready for `node_id` in strict FIFO order.
 
         Prioritizes items already waiting at `node_id` (own inbox / upstream outbox),
         followed by unpulled leads waiting in any connected, unpaused `start` pool.
         """
-        rows = _fetch_node_rows(node_id, ("inbox", "outbox"))
+        rows = _fetch_node_rows(node_id, ("inbox", "outbox"), max_rows=max_rows)
         for sid in start_ids:
+            remaining = max_rows - len(rows)
+            if remaining <= 0:
+                break
             if start_target_by_id.get(sid) != node_id:
                 continue
             if get_node_runtime(runtime, sid).get("paused"):
                 continue
-            rows.extend(_fetch_node_rows(sid, ("inbox",)))
+            rows.extend(_fetch_node_rows(sid, ("inbox",), max_rows=remaining))
         return rows
 
     def _run_batch_item(
@@ -2747,9 +2926,9 @@ def run_automation_batch(
     next_wake_at: datetime | None = None
     remaining_q_rows = (
         db.execute(
-            select(AutomationNodeQueue).where(
-                AutomationNodeQueue.automation_id == automation.id
-            )
+            select(AutomationNodeQueue)
+            .where(AutomationNodeQueue.automation_id == automation.id)
+            .limit(1000)
         )
         .scalars()
         .all()
@@ -2786,7 +2965,7 @@ def run_automation_batch(
             if next_wake_at is None or cd_until < next_wake_at:
                 next_wake_at = cd_until
 
-    automation.node_runtime_json = clone_runtime_dict(runtime)
+    _persist_runtime_merge(db, automation, runtime)
     db.commit()
 
     if not automation.auto_enroll_new_leads:

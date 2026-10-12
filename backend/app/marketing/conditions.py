@@ -22,6 +22,9 @@ CONDITION_RULE_TYPES = (
     "parent_enriched",
     "parent_skipped",
     "parent_failed",
+    # Social scraper session outcomes
+    "social_needs_reauth",
+    "social_rate_limited",
     # Specialized enrichment outcomes
     "email_is_generic",
     "email_is_personal",
@@ -235,6 +238,33 @@ RULES_BY_PARENT_TYPE: dict[str, tuple[str, ...]] = {
     "ai_icebreaker": ("parent_enriched", "parent_skipped", "has_field", "field_contains"),
     "ai_qualifier": ("ai_qualified", "ai_disqualified", "tag_contains", "field_contains"),
     "push_crm": ("parent_enriched", "parent_skipped", "parent_failed", "tag_contains"),
+    "facebook_scraper": (
+        "parent_enriched",
+        "parent_skipped",
+        "parent_failed",
+        "social_needs_reauth",
+        "social_rate_limited",
+        "has_field",
+        "field_empty",
+    ),
+    "instagram_scraper": (
+        "parent_enriched",
+        "parent_skipped",
+        "parent_failed",
+        "social_needs_reauth",
+        "social_rate_limited",
+        "has_field",
+        "field_empty",
+    ),
+    "linkedin_scraper": (
+        "parent_enriched",
+        "parent_skipped",
+        "parent_failed",
+        "social_needs_reauth",
+        "social_rate_limited",
+        "has_field",
+        "field_empty",
+    ),
 }
 
 

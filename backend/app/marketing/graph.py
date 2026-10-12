@@ -50,6 +50,9 @@ NODE_TYPES = (
     "move_to_lead_set",
     "push_crm",
     "sheets_append",
+    "facebook_scraper",
+    "instagram_scraper",
+    "linkedin_scraper",
 )
 
 ENTRY_NODE_TYPES = frozenset({"start", "schedule_trigger"})
@@ -276,6 +279,7 @@ def validate_graph(
     owned_accounts: dict[str, str],
     *,
     has_lead_set: bool = True,
+    owned_social_accounts: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     errors: list[dict[str, str | None]] = []
     warnings: list[dict[str, str | None]] = []
@@ -887,6 +891,40 @@ def validate_graph(
                 err("setSuppressed must be true, false, or null", nid)
             if not raw_status and not add_tags and not remove_tags and suppress is None:
                 warn("Update Lead node does not change status, tags, or suppression", nid)
+
+        elif ntype in {"facebook_scraper", "instagram_scraper", "linkedin_scraper"}:
+            from app.marketing.social_scrapers import (
+                NODE_TYPE_TO_PLATFORM,
+                extract_social_node_account_ids,
+            )
+
+            expected_plat = NODE_TYPE_TO_PLATFORM[ntype]
+            plat_label = expected_plat.capitalize()
+            soc_ids = extract_social_node_account_ids(data)
+            if not soc_ids:
+                err(f"Select at least one {plat_label} account", nid)
+            elif owned_social_accounts is not None:
+                for sid in soc_ids:
+                    if sid not in owned_social_accounts:
+                        err(f"A selected {plat_label} account no longer exists", nid)
+                        break
+                    if owned_social_accounts[sid] != expected_plat:
+                        err(
+                            f"Selected account does not match {plat_label} platform",
+                            nid,
+                        )
+                        break
+            raw_skip = data.get("skipIfScrapedWithinDays")
+            if raw_skip is not None and raw_skip != "":
+                try:
+                    skip_v = int(raw_skip)
+                    if skip_v < 0 or skip_v > 365:
+                        err("Skip-if-scraped window must be between 0 and 365 days", nid)
+                except (TypeError, ValueError):
+                    err("Skip-if-scraped window must be a whole number", nid)
+            on_err = str(data.get("onSessionError") or "pause_wait").strip().lower()
+            if on_err not in {"pause_wait", "skip"}:
+                err("Session error policy must be 'pause_wait' or 'skip'", nid)
 
     if _has_zero_delay_cycle(nodes_by_id, outgoing):
         err("Cycle detected without a Delay node (could cause an infinite loop)")

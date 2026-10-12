@@ -333,6 +333,39 @@ def simulate_workflow(
                 }
             )
             cursor = next_node_id(outgoing, cursor)
+        elif ntype in {"facebook_scraper", "instagram_scraper", "linkedin_scraper"}:
+            from app.marketing.social_scrapers import (
+                NODE_TYPE_TO_PLATFORM,
+                extract_social_node_account_ids,
+                validate_social_url,
+            )
+
+            plat = NODE_TYPE_TO_PLATFORM[ntype]
+            target_url = validate_social_url(getattr(result, plat, None), plat)
+            acc_count = len(extract_social_node_account_ids(data))
+            if not target_url:
+                sc_action = "skipped"
+                sc_summary = f"Would skip: lead has no valid {plat.capitalize()} URL."
+            elif acc_count == 0:
+                sc_action = "failed"
+                sc_summary = f"Would fail: no {plat.capitalize()} account selected on this node."
+            else:
+                sc_action = "would_scrape"
+                sc_summary = (
+                    f"Would open {target_url} using pool of {acc_count} "
+                    f"{plat.capitalize()} account(s) (no browser launched in dry run)."
+                )
+            trace.append(
+                {
+                    "nodeId": cursor,
+                    "nodeType": ntype,
+                    "label": label,
+                    "action": sc_action,
+                    "summary": sc_summary,
+                    "simulatedAt": sim_time.isoformat() + "Z",
+                }
+            )
+            cursor = next_node_id(outgoing, cursor)
         elif ntype == "sheets_append":
             from app.marketing.sheets_append import parse_column_mapping
 
