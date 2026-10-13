@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from functools import lru_cache
 from typing import Any
 
 from anthropic import Anthropic
@@ -65,6 +66,11 @@ def parse_qualifier_response(raw_text: str) -> dict[str, Any]:
     }
 
 
+@lru_cache(maxsize=8)
+def _get_anthropic_client(api_key: str) -> Anthropic:
+    return Anthropic(api_key=api_key, timeout=30.0)
+
+
 def qualify_lead_with_ai(
     result: Result,
     *,
@@ -122,7 +128,7 @@ def qualify_lead_with_ai(
         '{"qualified": true, "reason": "short one-sentence reason", "tags": ["optional-tag"]}'
     )
     try:
-        client = Anthropic(api_key=api_key)
+        client = _get_anthropic_client(api_key)
         resp = client.messages.create(
             model=chosen_model,
             max_tokens=220,
@@ -140,4 +146,9 @@ def qualify_lead_with_ai(
         return {"ok": True, **parsed}
     except Exception as exc:  # noqa: BLE001
         logger.warning("AI lead qualification failed", exc_info=True)
-        return {"ok": False, "qualified": False, "reason": f"AI error: {exc}"[:300], "tags": []}
+        return {
+            "ok": False,
+            "qualified": False,
+            "reason": f"AI qualification failed ({type(exc).__name__})",
+            "tags": [],
+        }

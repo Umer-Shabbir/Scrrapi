@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
+import concurrent.futures
+import threading
 import uuid
 from typing import Any
 from urllib.parse import urlsplit
@@ -81,16 +84,40 @@ ENRICHMENT_NODE_TYPES = frozenset(
 )
 
 
+_ASYNC_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+_ASYNC_POOL_LOCK = threading.Lock()
+
+
+def _get_async_pool() -> concurrent.futures.ThreadPoolExecutor:
+    global _ASYNC_POOL
+    if _ASYNC_POOL is None:
+        with _ASYNC_POOL_LOCK:
+            if _ASYNC_POOL is None:
+                _ASYNC_POOL = concurrent.futures.ThreadPoolExecutor(
+                    max_workers=4, thread_name_prefix="enrichment-async"
+                )
+    return _ASYNC_POOL
+
+
+def _shutdown_async_pool() -> None:
+    global _ASYNC_POOL
+    with _ASYNC_POOL_LOCK:
+        pool = _ASYNC_POOL
+        _ASYNC_POOL = None
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+atexit.register(_shutdown_async_pool)
+
+
 def _run_async(coro: Any) -> Any:
     """Safely run an async enrichment coroutine from sync Celery/engine code."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(coro)
-    import concurrent.futures
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coro).result()
+    return _get_async_pool().submit(asyncio.run, coro).result()
 
 
 def _append_tags(result: Result, new_tags: list[str]) -> None:

@@ -56,15 +56,44 @@ class XRayResult:
     summary: str = ""
 
 
+_SECRET_QUERY_RE = re.compile(
+    r"([?&](?:api_key|api_token|api|key|guid)=)[^&\s'\"\]\)]+",
+    re.IGNORECASE,
+)
+_MAX_QUERY_TERM_LEN = 120
+_MAX_TITLES_LEN = 160
+
+
+def redact_query_secrets(text: str) -> str:
+    """Redact credential query parameters before logging or persisting summaries."""
+    return _SECRET_QUERY_RE.sub(r"\1REDACTED", text or "")
+
+
+def _parse_retry_after_s(resp: httpx.Response | None) -> int | None:
+    if resp is None:
+        return None
+    raw = (resp.headers.get("retry-after") or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(1, min(3600, int(raw)))
+    except ValueError:
+        return None
+
+
 def _sanitize_query_term(value: str) -> str:
     cleaned = html.unescape(value or "")
     cleaned = re.sub(r'[|•—–].*$', "", cleaned)
     cleaned = cleaned.replace('"', " ")
-    return re.sub(r"\s+", " ", cleaned).strip()
+    return re.sub(r"\s+", " ", cleaned).strip()[:_MAX_QUERY_TERM_LEN]
 
 
 def _normalize_titles_clause(titles: str | None) -> str:
     raw = (titles or _DEFAULT_TITLES).strip()
+    if not raw:
+        return _DEFAULT_TITLES
+    raw = re.sub(r'["\'()]+', " ", raw)
+    raw = re.sub(r"\s+", " ", raw).strip()[:_MAX_TITLES_LEN]
     if not raw:
         return _DEFAULT_TITLES
     # Allow users to type comma-separated titles ("owner, founder, CEO")
@@ -300,9 +329,25 @@ def search_decision_maker(
         for prov, api_key in configured:
             try:
                 items = fn_map[prov](query, api_key, http)
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code if exc.response is not None else 0
+                safe_msg = redact_query_secrets(str(exc))
+                if status_code == 429:
+                    retry_after = _parse_retry_after_s(exc.response)
+                    hint = f", retry after {retry_after}s" if retry_after else ""
+                    logger.warning(
+                        "X-Ray search rate limited (%s HTTP 429%s)", prov, hint
+                    )
+                    errors.append(f"{prov}: rate limited (HTTP 429{hint})")
+                    # Avoid hammering the remaining providers/queries on 429 storms
+                    break
+                logger.warning("X-Ray search failed for %s: %s", prov, safe_msg)
+                errors.append(f"{prov}: {safe_msg}")
+                continue
             except Exception as exc:  # noqa: BLE001
-                logger.warning("X-Ray search failed", exc_info=True, extra={"provider": prov})
-                errors.append(f"{prov}: {exc}")
+                safe_msg = redact_query_secrets(str(exc))
+                logger.warning("X-Ray search failed for %s: %s", prov, safe_msg)
+                errors.append(f"{prov}: {safe_msg}")
                 continue
 
             dm, li_url = _pick_best_result(items, business_name=biz, require_biz_match=False)
@@ -321,8 +366,18 @@ def search_decision_maker(
                 broad_q = build_xray_query(biz, city=None, titles=titles)
                 try:
                     broad_items = fn_map[prov](broad_q, api_key, http)
+                except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code if exc.response is not None else 0
+                    safe_msg = redact_query_secrets(str(exc))
+                    if status_code == 429:
+                        retry_after = _parse_retry_after_s(exc.response)
+                        hint = f", retry after {retry_after}s" if retry_after else ""
+                        errors.append(f"{prov}: rate limited (HTTP 429{hint})")
+                        break
+                    errors.append(f"{prov}: {safe_msg}")
+                    continue
                 except Exception as exc:  # noqa: BLE001
-                    errors.append(f"{prov}: {exc}")
+                    errors.append(f"{prov}: {redact_query_secrets(str(exc))}")
                     continue
                 dm, li_url = _pick_best_result(
                     broad_items, business_name=biz, require_biz_match=True

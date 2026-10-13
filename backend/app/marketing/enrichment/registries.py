@@ -23,6 +23,7 @@ import logging
 import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -162,6 +163,28 @@ _NOISE_TOKENS = frozenset(
 )
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _JSONP_RE = re.compile(r"^[^(]+\((.*)\)\s*;?\s*$", re.DOTALL)
+_SECRET_QUERY_RE = re.compile(
+    r"([?&](?:api_key|api_token|api|key|guid)=)[^&\s'\"\]\)]+",
+    re.IGNORECASE,
+)
+_MAX_REGISTRY_BODY_BYTES = 2 * 1024 * 1024  # 2 MiB hard cap on registry/JSONP payloads
+
+
+def redact_query_secrets(text: str) -> str:
+    """Redact credential query parameters before logging or persisting summaries."""
+    return _SECRET_QUERY_RE.sub(r"\1REDACTED", text or "")
+
+
+def _parse_retry_after_s(resp: httpx.Response | None) -> int | None:
+    if resp is None:
+        return None
+    raw = (resp.headers.get("retry-after") or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(1, min(3600, int(raw)))
+    except ValueError:
+        return None
 
 VALID_REGISTRY_MODES = (
     "auto",
@@ -279,8 +302,13 @@ def _fmt_person(first: str | None, last: str | None, title: str | None = None) -
     return name
 
 
-def _http_error_label(registry_label: str, status_code: int) -> str:
+def _http_error_label(
+    registry_label: str, status_code: int, resp: httpx.Response | None = None
+) -> str:
     if status_code == 429:
+        retry_after = _parse_retry_after_s(resp)
+        if retry_after is not None:
+            return f"{registry_label} rate limited (HTTP 429, retry after {retry_after}s)"
         return f"{registry_label} rate limited (HTTP 429)"
     if status_code in {401, 403}:
         return f"{registry_label} unauthorized (HTTP {status_code})"
@@ -288,6 +316,8 @@ def _http_error_label(registry_label: str, status_code: int) -> str:
 
 
 def _parse_jsonp(text: str) -> dict[str, Any]:
+    if len(text) > _MAX_REGISTRY_BODY_BYTES:
+        return {}
     raw = text.strip()
     if raw.startswith("{"):
         return json.loads(raw)
@@ -382,8 +412,11 @@ def lookup_nppes(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("NPPES lookup failed", exc_info=True)
-        return RegistryLookupResult(registry="nppes", found=False, summary=f"NPPES error: {exc}")
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("NPPES lookup failed: %s", safe_msg)
+        return RegistryLookupResult(
+            registry="nppes", found=False, summary=f"NPPES error: {safe_msg}"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -458,13 +491,13 @@ def lookup_companies_house(
             return RegistryLookupResult(
                 registry="companies_house", found=False, summary="Missing company number"
             )
-        o_resp = c.get(f"{base}/company/{company_number}/officers", headers=headers)
+        o_resp = c.get(f"{base}/company/{quote(company_number, safe='')}/officers", headers=headers)
         if o_resp.status_code >= 400:
             return RegistryLookupResult(
                 registry="companies_house",
                 found=False,
                 company_number=company_number,
-                summary=_http_error_label("Companies House officers", o_resp.status_code),
+                summary=_http_error_label("Companies House officers", o_resp.status_code, o_resp),
             )
         officers = o_resp.json().get("items") or []
         active = [o for o in officers if not o.get("resigned_on")]
@@ -511,9 +544,10 @@ def lookup_companies_house(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Companies House lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("Companies House lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="companies_house", found=False, summary=f"Companies House error: {exc}"
+            registry="companies_house", found=False, summary=f"Companies House error: {safe_msg}"
         )
 
 
@@ -594,9 +628,10 @@ def lookup_france_rne(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("France RNE lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("France RNE lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="france_rne", found=False, summary=f"France RNE error: {exc}"
+            registry="france_rne", found=False, summary=f"France RNE error: {safe_msg}"
         )
 
 
@@ -642,13 +677,13 @@ def lookup_norway_brreg(
             return RegistryLookupResult(
                 registry="norway_brreg", found=False, summary="Missing organization number"
             )
-        r_resp = c.get(f"{base}/{orgnr}/roller")
+        r_resp = c.get(f"{base}/{quote(orgnr, safe='')}/roller")
         if r_resp.status_code >= 400:
             return RegistryLookupResult(
                 registry="norway_brreg",
                 found=False,
                 company_number=orgnr,
-                summary=_http_error_label("Norway Brreg roles", r_resp.status_code),
+                summary=_http_error_label("Norway Brreg roles", r_resp.status_code, r_resp),
             )
         rollegrupper = r_resp.json().get("rollegrupper") or []
         candidates: list[tuple[int, str, str]] = []
@@ -704,9 +739,10 @@ def lookup_norway_brreg(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Norway Brreg lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("Norway Brreg lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="norway_brreg", found=False, summary=f"Norway Brreg error: {exc}"
+            registry="norway_brreg", found=False, summary=f"Norway Brreg error: {safe_msg}"
         )
 
 
@@ -789,9 +825,10 @@ def lookup_denmark_cvr(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Denmark CVR lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("Denmark CVR lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="denmark_cvr", found=False, summary=f"Denmark CVR error: {exc}"
+            registry="denmark_cvr", found=False, summary=f"Denmark CVR error: {safe_msg}"
         )
 
 
@@ -842,13 +879,16 @@ def lookup_propublica_nonprofit(
             return RegistryLookupResult(
                 registry="propublica_nonprofit", found=False, summary="Missing EIN"
             )
-        d_resp = c.get(f"https://projects.propublica.org/nonprofits/api/v2/organizations/{ein}.json")
+        ein_q = quote(ein, safe="")
+        d_resp = c.get(
+            f"https://projects.propublica.org/nonprofits/api/v2/organizations/{ein_q}.json"
+        )
         if d_resp.status_code >= 400:
             return RegistryLookupResult(
                 registry="propublica_nonprofit",
                 found=False,
                 company_number=ein,
-                summary=_http_error_label("ProPublica org", d_resp.status_code),
+                summary=_http_error_label("ProPublica org", d_resp.status_code, d_resp),
             )
         org = d_resp.json().get("organization") or {}
         careof = str(org.get("careof") or "").lstrip("%").strip()
@@ -875,9 +915,12 @@ def lookup_propublica_nonprofit(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("ProPublica nonprofit lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("ProPublica nonprofit lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="propublica_nonprofit", found=False, summary=f"ProPublica error: {exc}"
+            registry="propublica_nonprofit",
+            found=False,
+            summary=f"ProPublica error: {safe_msg}",
         )
 
 
@@ -930,13 +973,13 @@ def lookup_nz_nzbn(
             return RegistryLookupResult(
                 registry="nz_nzbn", found=False, summary="Missing NZBN number"
             )
-        d_resp = c.get(f"{base}/{nzbn}", headers=headers)
+        d_resp = c.get(f"{base}/{quote(nzbn, safe='')}", headers=headers)
         if d_resp.status_code >= 400:
             return RegistryLookupResult(
                 registry="nz_nzbn",
                 found=False,
                 company_number=nzbn,
-                summary=_http_error_label("NZBN detail", d_resp.status_code),
+                summary=_http_error_label("NZBN detail", d_resp.status_code, d_resp),
             )
         detail = d_resp.json()
         for role in detail.get("roles") or []:
@@ -970,8 +1013,11 @@ def lookup_nz_nzbn(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("NZBN lookup failed", exc_info=True)
-        return RegistryLookupResult(registry="nz_nzbn", found=False, summary=f"NZBN error: {exc}")
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("NZBN lookup failed: %s", safe_msg)
+        return RegistryLookupResult(
+            registry="nz_nzbn", found=False, summary=f"NZBN error: {safe_msg}"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -1004,9 +1050,16 @@ def lookup_au_abn(
             return RegistryLookupResult(
                 registry="au_abn",
                 found=False,
-                summary=_http_error_label("Australia ABN", resp.status_code),
+                summary=_http_error_label("Australia ABN", resp.status_code, resp),
             )
-        payload = _parse_jsonp(resp.text)
+        raw_text = resp.text or ""
+        if len(raw_text) > _MAX_REGISTRY_BODY_BYTES:
+            return RegistryLookupResult(
+                registry="au_abn",
+                found=False,
+                summary="Australia ABN response exceeded size limit",
+            )
+        payload = _parse_jsonp(raw_text)
         names = payload.get("Names") or []
         if not names:
             return RegistryLookupResult(
@@ -1035,9 +1088,10 @@ def lookup_au_abn(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Australia ABN lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("Australia ABN lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="au_abn", found=False, summary=f"Australia ABN error: {exc}"
+            registry="au_abn", found=False, summary=f"Australia ABN error: {safe_msg}"
         )
 
 
@@ -1106,8 +1160,11 @@ def lookup_gleif(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("GLEIF lookup failed", exc_info=True)
-        return RegistryLookupResult(registry="gleif", found=False, summary=f"GLEIF error: {exc}")
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("GLEIF lookup failed: %s", safe_msg)
+        return RegistryLookupResult(
+            registry="gleif", found=False, summary=f"GLEIF error: {safe_msg}"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -1200,9 +1257,10 @@ def lookup_opencorporates(
         with httpx.Client(timeout=12.0) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("OpenCorporates lookup failed", exc_info=True)
+        safe_msg = redact_query_secrets(str(exc))
+        logger.warning("OpenCorporates lookup failed: %s", safe_msg)
         return RegistryLookupResult(
-            registry="opencorporates", found=False, summary=f"OpenCorporates error: {exc}"
+            registry="opencorporates", found=False, summary=f"OpenCorporates error: {safe_msg}"
         )
 
 

@@ -10,7 +10,10 @@ from app.core.runtime_settings import (
     get_anthropic_api_key,
 )
 from app.db.models.setting import AppSetting
+from app.marketing.crypto import CredentialCryptoError, decrypt_secret, encrypt_secret
 from app.marketing.time_utils import utc_now
+
+_ENC_PREFIX = "enc:v1:"
 
 ENRICHMENT_KEY_SPECS: list[tuple[str, str, str, str]] = [
     # (api_field, app_setting_key, settings_attr, group)
@@ -55,6 +58,21 @@ _BY_API_FIELD = {spec[0]: spec for spec in ENRICHMENT_KEY_SPECS}
 _BY_DB_KEY = {spec[1]: spec for spec in ENRICHMENT_KEY_SPECS}
 
 
+def _read_setting_value(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith(_ENC_PREFIX):
+        try:
+            return decrypt_secret(cleaned[len(_ENC_PREFIX) :]).strip() or None
+        except CredentialCryptoError:
+            return None
+    # Backward-compatible read for legacy plaintext rows until re-saved.
+    return cleaned
+
+
 def get_enrichment_key(db: Session, api_field: str) -> str | None:
     """Resolve an enrichment API key from AppSetting first, falling back to env."""
     spec = _BY_API_FIELD.get(api_field)
@@ -63,7 +81,7 @@ def get_enrichment_key(db: Session, api_field: str) -> str | None:
     _, db_key, env_attr, _ = spec
     row = db.get(AppSetting, db_key)
     if row is not None and row.value.strip():
-        return row.value.strip()
+        return _read_setting_value(row.value)
     val = getattr(get_settings(), env_attr, None)
     return val.strip() if isinstance(val, str) and val.strip() else None
 
@@ -78,11 +96,13 @@ def set_enrichment_key(db: Session, api_field: str, value: str | None) -> None:
     if not cleaned:
         if row is not None:
             db.delete(row)
-    elif row is None:
-        db.add(AppSetting(key=db_key, value=cleaned, updated_at=utc_now()))
     else:
-        row.value = cleaned
-        row.updated_at = utc_now()
+        stored = f"{_ENC_PREFIX}{encrypt_secret(cleaned)}"
+        if row is None:
+            db.add(AppSetting(key=db_key, value=stored, updated_at=utc_now()))
+        else:
+            row.value = stored
+            row.updated_at = utc_now()
     db.commit()
 
 

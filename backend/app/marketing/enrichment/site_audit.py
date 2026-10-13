@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from app.core.config import get_settings
+from app.marketing.webhook import safe_httpx_request
 from app.scraping.common.website_finder import _safe_http_url, is_directory_url
 
 _VIEWPORT_RE = re.compile(r'<meta[^>]+name=["\']viewport["\']', re.IGNORECASE)
@@ -30,6 +31,7 @@ _META_PIXEL_RE = re.compile(
     r"connect\.facebook\.net/[^\"'>]+fbevents\.js|fbq\(", re.IGNORECASE
 )
 _MAX_HTML_CHARS = 300_000
+_MAX_HTML_BYTES = 1024 * 1024  # 1 MiB hard cap before decoding
 
 
 @dataclass(slots=True)
@@ -80,13 +82,27 @@ def audit_website(
     def _run(c: httpx.Client) -> SiteAuditResult:
         t0 = time.monotonic()
         try:
-            resp = c.get(safe_url, follow_redirects=True)
+            resp, raw_body = safe_httpx_request(
+                "GET",
+                safe_url,
+                client=c,
+                max_redirects=5,
+                max_bytes=_MAX_HTML_BYTES,
+                resolve_dns=True,
+            )
         except httpx.HTTPError as exc:
             # If caller supplied a bare domain and HTTPS handshake fails, retry HTTP to flag no-ssl
             if "://" not in website.strip() and safe_url.startswith("https://"):
                 http_url = "http://" + safe_url[len("https://") :]
                 t0 = time.monotonic()
-                resp = c.get(http_url, follow_redirects=True)
+                resp, raw_body = safe_httpx_request(
+                    "GET",
+                    http_url,
+                    client=c,
+                    max_redirects=5,
+                    max_bytes=_MAX_HTML_BYTES,
+                    resolve_dns=True,
+                )
             else:
                 raise exc
 
@@ -129,7 +145,8 @@ def audit_website(
                 summary=f"Skipped non-HTML response ({raw_ct.split(';')[0].strip()})",
             )
 
-        html = resp.text[:_MAX_HTML_CHARS] if isinstance(resp.text, str) else ""
+        encoding = resp.encoding or "utf-8"
+        html = raw_body.decode(encoding, errors="replace")[:_MAX_HTML_CHARS]
         has_ssl = final_url.lower().startswith("https://")
         has_viewport = bool(_VIEWPORT_RE.search(html))
         has_analytics = bool(_GA_RE.search(html))
@@ -179,7 +196,7 @@ def audit_website(
             return _run(client)
         settings = get_settings()
         headers = {"User-Agent": settings.default_user_agent} if settings.default_user_agent else {}
-        with httpx.Client(timeout=12.0, headers=headers) as own:
+        with httpx.Client(timeout=12.0, headers=headers, follow_redirects=False) as own:
             return _run(own)
     except Exception as exc:  # noqa: BLE001
         return SiteAuditResult(

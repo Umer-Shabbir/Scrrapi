@@ -38,6 +38,27 @@ _FREE_EMAIL_DOMAINS = frozenset(
     }
 )
 _NON_ALPHA_RE = re.compile(r"[^a-z]")
+_SECRET_QUERY_RE = re.compile(
+    r"([?&](?:api_key|api_token|api|key|guid)=)[^&\s'\"\]\)]+",
+    re.IGNORECASE,
+)
+
+
+def redact_query_secrets(text: str) -> str:
+    """Redact credential query parameters before logging or persisting summaries."""
+    return _SECRET_QUERY_RE.sub(r"\1REDACTED", text or "")
+
+
+def _parse_retry_after_s(resp: httpx.Response | None) -> int | None:
+    if resp is None:
+        return None
+    raw = (resp.headers.get("retry-after") or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(1, min(3600, int(raw)))
+    except ValueError:
+        return None
 
 
 @dataclass(slots=True)
@@ -273,13 +294,30 @@ def infer_and_verify_email(
                         # remaining patterns wastes verification credits for zero signal.
                         catch_all_hit = cand
                         break
-            except Exception as exc:  # noqa: BLE001
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code if exc.response is not None else 0
+                safe_msg = redact_query_secrets(str(exc))
+                if status_code == 429:
+                    retry_after = _parse_retry_after_s(exc.response)
+                    hint = f", retry after {retry_after}s" if retry_after else ""
+                    logger.warning(
+                        "Bulk email verification rate limited (%s HTTP 429%s)",
+                        chosen_provider,
+                        hint,
+                    )
+                    errors.append(f"{chosen_provider}: rate limited (HTTP 429{hint})")
+                    break
                 logger.warning(
-                    "Bulk email verification error",
-                    exc_info=True,
-                    extra={"provider": chosen_provider},
+                    "Bulk email verification error (%s): %s", chosen_provider, safe_msg
                 )
-                errors.append(f"{chosen_provider}: {exc}")
+                errors.append(f"{chosen_provider}: {safe_msg}")
+                provider_failed = True
+            except Exception as exc:  # noqa: BLE001
+                safe_msg = redact_query_secrets(str(exc))
+                logger.warning(
+                    "Bulk email verification error (%s): %s", chosen_provider, safe_msg
+                )
+                errors.append(f"{chosen_provider}: {safe_msg}")
                 provider_failed = True
 
             if provider_failed:
