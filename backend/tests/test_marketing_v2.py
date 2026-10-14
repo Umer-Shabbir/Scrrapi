@@ -416,10 +416,14 @@ def test_v2_api_inbox_analytics_settings_simulate_killswitch(
     db_session.commit()
 
     # Settings
-    s_put = client.put(
-        "/api/marketing/settings",
-        json={"webhookUrl": "https://hooks.example.com/alerts", "alertOnReply": True},
-    )
+    with patch(
+        "app.marketing.webhook.socket.getaddrinfo",
+        return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+    ):
+        s_put = client.put(
+            "/api/marketing/settings",
+            json={"webhookUrl": "https://hooks.example.com/alerts", "alertOnReply": True},
+        )
     assert s_put.status_code == 200
     assert s_put.json()["webhookUrl"] == "https://hooks.example.com/alerts"
 

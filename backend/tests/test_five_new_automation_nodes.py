@@ -381,6 +381,7 @@ def test_five_nodes_end_to_end_and_apis():
             id=uuid.uuid4(),
             email="tester@example.com",
             password_hash="x",
+            role="owner",
         )
         job = Job(id=uuid.uuid4(), created_by=user.id, source="google", status="done")
         lead_set = LeadSet(id=uuid.uuid4(), owner_id=user.id, name="No SSL Leads")
@@ -516,9 +517,17 @@ def test_five_nodes_end_to_end_and_apis():
         app.dependency_overrides[get_current_user] = lambda: user
         client = TestClient(app)
 
+        import hashlib
+        import hmac
+        import json
+
         r_put = client.put(
             "/api/marketing/messaging-keys",
-            json={"metaWhatsappVerifyToken": "vtok123", "airtableApiKey": "pat_secret_12345"},
+            json={
+                "metaWhatsappVerifyToken": "vtok123",
+                "metaWhatsappAppSecret": "app_sec_test",
+                "airtableApiKey": "pat_secret_12345",
+            },
         )
         assert r_put.status_code == 200
         assert r_put.json()["keys"]["airtableApiKey"]["configured"] is True
@@ -530,28 +539,38 @@ def test_five_nodes_end_to_end_and_apis():
         assert r_verify.status_code == 200
         assert r_verify.text == "CHAL99"
 
+        stop_payload = {
+            "entry": [
+                {
+                    "changes": [
+                        {
+                            "value": {
+                                "metadata": {"display_phone_number": "15550001111"},
+                                "messages": [
+                                    {
+                                        "id": "wamid.in.1",
+                                        "from": "15125550177",
+                                        "type": "text",
+                                        "text": {"body": "STOP"},
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+        stop_body = json.dumps(stop_payload).encode("utf-8")
+        stop_sig = (
+            "sha256="
+            + hmac.new(b"app_sec_test", stop_body, hashlib.sha256).hexdigest()
+        )
         r_stop = client.post(
             "/api/marketing/webhooks/whatsapp/meta",
-            json={
-                "entry": [
-                    {
-                        "changes": [
-                            {
-                                "value": {
-                                    "metadata": {"display_phone_number": "15550001111"},
-                                    "messages": [
-                                        {
-                                            "id": "wamid.in.1",
-                                            "from": "15125550177",
-                                            "type": "text",
-                                            "text": {"body": "STOP"},
-                                        }
-                                    ],
-                                }
-                            }
-                        ]
-                    }
-                ]
+            content=stop_body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": stop_sig,
             },
         )
         assert r_stop.status_code == 200

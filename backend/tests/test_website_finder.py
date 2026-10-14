@@ -1,3 +1,6 @@
+import socket
+from unittest.mock import patch
+
 import httpx
 
 from app.scraping.common.website_finder import (
@@ -7,6 +10,8 @@ from app.scraping.common.website_finder import (
     search_website_via_api,
     verify_website_detailed,
 )
+
+_PUBLIC_ADDRINFO = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
 
 STARTPAGE_RESULTS_HTML = """
 <html><body>
@@ -200,7 +205,8 @@ async def test_search_website_rejects_redirect_to_directory_domain() -> None:
         return httpx.Response(200, text="<html>ok</html>")
 
     async with httpx.AsyncClient(transport=_transport(handler), follow_redirects=True) as client:
-        result = await search_website_on_startpage("Joe's", "Austin, TX", client=client)
+        with patch("app.marketing.webhook.socket.getaddrinfo", return_value=_PUBLIC_ADDRINFO):
+            result = await search_website_on_startpage("Joe's", "Austin, TX", client=client)
 
     assert result == "https://joesreal.example/"
 
@@ -228,32 +234,33 @@ async def test_verify_website_detailed_and_ssrf_guards() -> None:
     assert is_directory_url("https://www.yelp.com/biz/joes") is True
     assert is_directory_url("https://joesplumbing.com") is False
 
-    def handler_403(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, text="cloudflare challenge")
+    with patch("app.marketing.webhook.socket.getaddrinfo", return_value=_PUBLIC_ADDRINFO):
+        def handler_403(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(403, text="cloudflare challenge")
 
-    async with httpx.AsyncClient(transport=_transport(handler_403)) as client:
-        assert await verify_website_detailed("https://acme.example", client=client) == (
-            None,
-            "blocked",
-        )
+        async with httpx.AsyncClient(transport=_transport(handler_403)) as client:
+            assert await verify_website_detailed("https://acme.example", client=client) == (
+                None,
+                "blocked",
+            )
 
-    def handler_404(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, text="gone")
+        def handler_404(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404, text="gone")
 
-    async with httpx.AsyncClient(transport=_transport(handler_404)) as client:
-        assert await verify_website_detailed("https://acme.example", client=client) == (
-            None,
-            "dead",
-        )
+        async with httpx.AsyncClient(transport=_transport(handler_404)) as client:
+            assert await verify_website_detailed("https://acme.example", client=client) == (
+                None,
+                "dead",
+            )
 
-    def handler_timeout(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("slow", request=request)
+        def handler_timeout(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("slow", request=request)
 
-    async with httpx.AsyncClient(transport=_transport(handler_timeout)) as client:
-        assert await verify_website_detailed("https://acme.example", client=client) == (
-            None,
-            "error",
-        )
+        async with httpx.AsyncClient(transport=_transport(handler_timeout)) as client:
+            assert await verify_website_detailed("https://acme.example", client=client) == (
+                None,
+                "error",
+            )
 
 
 def test_search_website_via_api_skips_directories_and_validates() -> None:
@@ -270,7 +277,10 @@ def test_search_website_via_api_skips_directories_and_validates() -> None:
             )
         return httpx.Response(200, text="<html>ok</html>")
 
-    with httpx.Client(transport=_transport(handler), follow_redirects=True) as client:
+    with (
+        httpx.Client(transport=_transport(handler), follow_redirects=True) as client,
+        patch("app.marketing.webhook.socket.getaddrinfo", return_value=_PUBLIC_ADDRINFO),
+    ):
         url, provider = search_website_via_api(
             "Acme", "Austin", api_keys={"serper": "k"}, client=client
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -1240,72 +1241,89 @@ def test_verify_email_mx_hardening_null_mx_cache_disposable_and_promotion(
 
 
 def test_site_audit_detects_missing_ssl_viewport_and_pixels() -> None:
-    mock_resp = MagicMock(url="http://old-site.example/", text="<html><body>Hello</body></html>")
-    mock_client = MagicMock()
-    mock_client.get.return_value = mock_resp
-    res = audit_website("old-site.example", client=mock_client)
-    assert res.ok is True
-    assert res.has_ssl is False
-    assert "no-ssl" in res.tags
-    assert "not-mobile-friendly" in res.tags
-    assert "no-analytics" in res.tags
+    import httpx
 
-    # 403 WAF block does NOT add false issue tags (no-analytics / not-mobile-friendly)
-    waf_resp = MagicMock(status_code=403, url="https://waf.example/", text="Just a moment...")
-    waf_resp.headers = {"content-type": "text/html"}
-    mc_waf = MagicMock()
-    mc_waf.get.return_value = waf_resp
-    waf_res = audit_website("https://waf.example/", client=mc_waf)
-    assert waf_res.ok is False
-    assert waf_res.tags == []
-    assert waf_res.issues == []
+    fake_public_dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+    with patch("app.marketing.webhook.socket.getaddrinfo", return_value=fake_public_dns):
 
-    # 404 flags broken-site without false missing-pixel tags
-    nf_resp = MagicMock(status_code=404, url="https://dead.example/", text="Not found")
-    nf_resp.headers = {"content-type": "text/html"}
-    mc_nf = MagicMock()
-    mc_nf.get.return_value = nf_resp
-    nf_res = audit_website("https://dead.example/", client=mc_nf)
-    assert nf_res.ok is False
-    assert nf_res.tags == ["broken-site"]
+        def _old_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                text="<html><body>Hello</body></html>",
+                headers={"content-type": "text/html"},
+                request=httpx.Request("GET", "http://old-site.example/"),
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(_old_handler)) as old_client:
+            res = audit_website("http://old-site.example/", client=old_client)
+        assert res.ok is True
+        assert res.has_ssl is False
+        assert "no-ssl" in res.tags
+        assert "not-mobile-friendly" in res.tags
+        assert "no-analytics" in res.tags
+
+        # 403 WAF block does NOT add false issue tags (no-analytics / not-mobile-friendly)
+        def _waf_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                403, text="Just a moment...", headers={"content-type": "text/html"}
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(_waf_handler)) as waf_client:
+            waf_res = audit_website("https://waf.example/", client=waf_client)
+        assert waf_res.ok is False
+        assert waf_res.tags == []
+        assert waf_res.issues == []
+
+        # 404 flags broken-site without false missing-pixel tags
+        def _nf_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                404, text="Not found", headers={"content-type": "text/html"}
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(_nf_handler)) as nf_client:
+            nf_res = audit_website("https://dead.example/", client=nf_client)
+        assert nf_res.ok is False
+        assert nf_res.tags == ["broken-site"]
+
+        # Non-HTML content type skipped cleanly
+        def _pdf_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200, text="%PDF", headers={"content-type": "application/pdf"}
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(_pdf_handler)) as pdf_client:
+            pdf_res = audit_website("https://acme.example/menu.pdf", client=pdf_client)
+        assert pdf_res.ok is False
+        assert pdf_res.tags == []
+
+        # Recognizes modern SMB booking/form & analytics tools
+        def _good_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                text=(
+                    '<meta name="viewport" content="width=device-width">'
+                    '<script src="https://www.clarity.ms/tag/abc"></script>'
+                    '<script src="https://connect.facebook.net/en_US/fbevents.js"></script>'
+                    '<a href="https://app.getjobber.com/book">Book</a>'
+                ),
+                headers={"content-type": "text/html"},
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(_good_handler)) as good_client:
+            good_res = audit_website("https://modern.example/", client=good_client)
+        assert good_res.ok is True
+        assert good_res.has_ssl is True
+        assert good_res.has_viewport is True
+        assert good_res.has_analytics is True
+        assert good_res.has_meta_pixel is True
+        assert good_res.has_form_or_booking is True
+        assert good_res.issues == []
 
     # Directory & SSRF URLs skipped without hitting HTTP client
     mc_skip = MagicMock()
     assert audit_website("https://www.facebook.com/acme", client=mc_skip).ok is False
     assert audit_website("http://127.0.0.1:8000", client=mc_skip).ok is False
     mc_skip.get.assert_not_called()
-
-    # Non-HTML content type skipped cleanly
-    pdf_resp = MagicMock(status_code=200, url="https://acme.example/menu.pdf", text="%PDF")
-    pdf_resp.headers = {"content-type": "application/pdf"}
-    mc_pdf = MagicMock()
-    mc_pdf.get.return_value = pdf_resp
-    pdf_res = audit_website("https://acme.example/menu.pdf", client=mc_pdf)
-    assert pdf_res.ok is False
-    assert pdf_res.tags == []
-
-    # Recognizes modern SMB booking/form & analytics tools
-    good_resp = MagicMock(
-        status_code=200,
-        url="https://modern.example/",
-        text=(
-            '<meta name="viewport" content="width=device-width">'
-            '<script src="https://www.clarity.ms/tag/abc"></script>'
-            '<script src="https://connect.facebook.net/en_US/fbevents.js"></script>'
-            '<a href="https://app.getjobber.com/book">Book</a>'
-        ),
-    )
-    good_resp.headers = {"content-type": "text/html"}
-    mc_good = MagicMock()
-    mc_good.get.return_value = good_resp
-    good_res = audit_website("https://modern.example/", client=mc_good)
-    assert good_res.ok is True
-    assert good_res.has_ssl is True
-    assert good_res.has_viewport is True
-    assert good_res.has_analytics is True
-    assert good_res.has_meta_pixel is True
-    assert good_res.has_form_or_booking is True
-    assert good_res.issues == []
 
     # Graph validation rejects out-of-range slowThresholdMs
     bad_audit = {

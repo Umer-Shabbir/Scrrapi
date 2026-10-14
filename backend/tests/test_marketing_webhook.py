@@ -169,7 +169,11 @@ def test_fire_webhook_node_disables_redirects_handles_errors_and_maps_nested_fie
                 request=httpx.Request(method, url),
             )
 
-    with patch("app.marketing.engine.httpx.Client", _FakeClient):
+    fake_public_dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+    with (
+        patch("app.marketing.engine.httpx.Client", _FakeClient),
+        patch("app.marketing.webhook.socket.getaddrinfo", return_value=fake_public_dns),
+    ):
         ok, summary, code, _, saved = _fire_webhook_node(
             auto,
             enr,
@@ -203,7 +207,10 @@ def test_fire_webhook_node_disables_redirects_handles_errors_and_maps_nested_fie
         def request(self, method, url, *, json, headers):
             return httpx.Response(302, text="Found", request=httpx.Request(method, url))
 
-    with patch("app.marketing.engine.httpx.Client", _RedirectClient):
+    with (
+        patch("app.marketing.engine.httpx.Client", _RedirectClient),
+        patch("app.marketing.webhook.socket.getaddrinfo", return_value=fake_public_dns),
+    ):
         ok_r, msg_r, code_r, _, _ = _fire_webhook_node(
             auto, enr, lead, {"url": "https://hooks.example.com/redir"}
         )
@@ -215,7 +222,10 @@ def test_fire_webhook_node_disables_redirects_handles_errors_and_maps_nested_fie
                 400, text="Bad payload field xyz", request=httpx.Request(method, url)
             )
 
-    with patch("app.marketing.engine.httpx.Client", _ErrClient):
+    with (
+        patch("app.marketing.engine.httpx.Client", _ErrClient),
+        patch("app.marketing.webhook.socket.getaddrinfo", return_value=fake_public_dns),
+    ):
         ok_e, msg_e, code_e, _, _ = _fire_webhook_node(
             auto, enr, lead, {"url": "https://hooks.example.com/err"}
         )
