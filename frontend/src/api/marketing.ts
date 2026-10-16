@@ -25,6 +25,9 @@ import type {
   SampleLeadsResponse,
   SendWindow,
   SimulationResponse,
+  SocialAccount,
+  SocialAccountPlatform,
+  SocialAccountsResponse,
 } from "../types";
 
 export interface SmtpAccountPayload {
@@ -306,4 +309,44 @@ export const marketingApi = {
 
   // Analytics
   getAnalytics: () => api.get<MarketingAnalyticsResponse>("/api/marketing/analytics"),
+
+  // Social Accounts (Facebook / Instagram / LinkedIn)
+  listSocialAccounts: (platform?: SocialAccountPlatform) =>
+    api.get<SocialAccountsResponse>(
+      `/api/marketing/social-accounts${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`,
+    ),
+  importSocialAccount: (payload: {
+    platform: SocialAccountPlatform;
+    label: string;
+    sessionJson: string;
+    accountHandle?: string;
+    dailyScrapeLimit?: number;
+    minIntervalS?: number;
+    verifyOnSave?: boolean;
+  }) => api.post<SocialAccount>("/api/marketing/social-accounts/import", payload),
+  interactiveSocialLogin: (payload: {
+    platform: SocialAccountPlatform;
+    label: string;
+    dailyScrapeLimit?: number;
+    minIntervalS?: number;
+  }) => api.post<SocialAccount>("/api/marketing/social-accounts/interactive-login", payload),
+  updateSocialAccount: (
+    id: string,
+    payload: {
+      label?: string;
+      accountHandle?: string | null;
+      status?: "connected" | "disabled";
+      dailyScrapeLimit?: number;
+      minIntervalS?: number;
+    },
+  ) => api.patch<SocialAccount>(`/api/marketing/social-accounts/${id}`, payload),
+  reauthSocialAccount: (
+    id: string,
+    payload: { mode: "import" | "interactive"; sessionJson?: string; verifyOnSave?: boolean },
+  ) => api.post<SocialAccount>(`/api/marketing/social-accounts/${id}/reauth`, payload),
+  verifySocialAccount: (id: string) =>
+    api.post<{ ok: boolean; error: string | null; account: SocialAccount }>(
+      `/api/marketing/social-accounts/${id}/verify`,
+    ),
+  deleteSocialAccount: (id: string) => api.del<void>(`/api/marketing/social-accounts/${id}`),
 };

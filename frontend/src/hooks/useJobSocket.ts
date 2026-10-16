@@ -163,7 +163,14 @@ export function useJobSocket(jobId: string | undefined): JobSocketState {
       };
 
       socket.onmessage = (event) => {
-        const frame = JSON.parse(event.data) as { kind?: string } & Record<string, unknown>;
+        let frame: { kind?: string } & Record<string, unknown>;
+        try {
+          const parsed: unknown = JSON.parse(event.data);
+          if (!parsed || typeof parsed !== "object") return;
+          frame = parsed as { kind?: string } & Record<string, unknown>;
+        } catch {
+          return;
+        }
         if (frame.kind === "activity") {
           const activityFrame = frame as unknown as JobActivityEvent;
           if (activityFrame.eventId) {

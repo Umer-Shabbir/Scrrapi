@@ -132,6 +132,7 @@ export interface Result {
   tiktok: string | null;
   whatsapp: string | null;
   otherSocials: string | null;
+  socialEnrichmentJson?: Record<string, Record<string, unknown>> | null;
   scrapedAt: string;
 
   // Lead Detail only (backend: app/api/routers/jobs.py::_result_dict). Present
@@ -862,6 +863,41 @@ export interface LeadIdsResponse {
 export type EmailAccountProvider = "gmail_oauth" | "gmail_smtp" | "smtp_imap";
 export type EmailAccountStatus = "connected" | "error" | "disabled";
 
+export type SocialAccountPlatform = "facebook" | "instagram" | "linkedin";
+export type SocialAccountStatus =
+  | "connected"
+  | "needs_reauth"
+  | "rate_limited"
+  | "error"
+  | "disabled";
+
+export interface SocialAccount {
+  id: string;
+  platform: SocialAccountPlatform;
+  label: string;
+  accountHandle: string | null;
+  profileUrl: string | null;
+  status: SocialAccountStatus;
+  dailyScrapeLimit: number;
+  minIntervalS: number;
+  scrapedTodayCount: number;
+  cooldownUntil: string | null;
+  lastScrapedAt: string | null;
+  lastVerifiedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SocialAccountsResponse {
+  items: SocialAccount[];
+  interactiveLoginAvailable: boolean;
+  defaults: {
+    dailyScrapeLimit: number;
+    minIntervalS: number;
+  };
+}
+
 export interface EmailAccount {
   id: string;
   label: string;
@@ -965,7 +1001,10 @@ export type AutomationNodeType =
   | "ai_qualifier"
   | "move_to_lead_set"
   | "push_crm"
-  | "sheets_append";
+  | "sheets_append"
+  | "facebook_scraper"
+  | "instagram_scraper"
+  | "linkedin_scraper";
 
 export type ConditionRuleType =
   | "has_replied"
@@ -982,6 +1021,8 @@ export type ConditionRuleType =
   | "parent_enriched"
   | "parent_skipped"
   | "parent_failed"
+  | "social_needs_reauth"
+  | "social_rate_limited"
   | "email_is_generic"
   | "email_is_personal"
   | "mx_valid"
@@ -1111,6 +1152,12 @@ export interface AutomationNodeData extends Record<string, unknown> {
   timeoutSeconds?: number;
   // Enrichment / AI / CRM
   overwrite?: boolean;
+  // Social Scraper Nodes (facebook_scraper / instagram_scraper / linkedin_scraper)
+  socialAccountIds?: string[];
+  autoBackfillContacts?: boolean;
+  skipIfScrapedWithinDays?: number;
+  extractPosts?: boolean;
+  onSessionError?: "pause_wait" | "skip";
   replaceDirectoryUrls?: boolean;
   useSearchApiFallback?: boolean;
   maxPages?: number;
