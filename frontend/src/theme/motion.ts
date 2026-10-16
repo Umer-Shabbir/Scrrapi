@@ -1,27 +1,43 @@
-// Motion tokens for the neobrutalist system. No motion spec exists in Figma
-// (page "00 — Foundations" has color/font/shadow/space only) -- these are a
-// deliberately small, consistent set added for app-wide UI feedback: hover/
-// press states, state transitions, list mount-in, route change. Kept snappy
-// and mechanical (linear/step easing over soft ease-in-out) to match the
-// neobrutalist system's flat, hard-edged visual language rather than
-// introducing a softer motion language that would clash with it.
+// Motion tokens aligned with DESIGN.md §7 (Motion).
+// Mechanical, not organic: elements snap, land, and slide on straight lines.
+// No scaling, no bounce/overshoot, no blur, and interactive transitions stay
+// at or below 300ms (the live-feed yellow flash decay is the lone 600ms accent).
 
 export const duration = {
-  instant: "80ms",
+  /** Instant snaps (nav active block, skeleton-to-content swap). */
+  none: "0ms",
+  /** Tactile button press-down into the hard shadow. */
+  press: "80ms",
+  /** Hover lifts, checkbox/radio/switch snaps. */
   fast: "120ms",
+  /** Row expand, toast enter, tab panel reveal. */
+  snap: "160ms",
+  /** Modal/drawer/page enter, scrim fade. */
   base: "180ms",
+  /** Live feed row insert slide. */
+  live: "200ms",
+  /** Progress bar linear fill. */
+  fill: "300ms",
+  /** Live feed yellow highlight decay. */
+  flash: "600ms",
+  // Legacy alias kept for compatibility with any external imports.
+  instant: "80ms",
   slow: "280ms",
 } as const;
 
 export const easing = {
-  // Snappy, mechanical -- matches the system's hard shadows/borders better
-  // than a soft cubic ease.
-  standard: "cubic-bezier(0.2, 0, 0, 1)",
+  /** Crisp deceleration on straight-line slides and enters. */
   out: "cubic-bezier(0, 0, 0, 1)",
+  /** Mechanical press-down, exit, and progress bar fills. */
+  linear: "linear",
+  /** Exit easing for overlays. */
+  in: "cubic-bezier(0.4, 0, 1, 1)",
+  /** Standard mechanical curve matching CSS primitives. */
+  standard: "cubic-bezier(0.2, 0, 0, 1)",
 } as const;
 
-/** Shared button/interactive-control transition -- hover lift, press, focus. */
-export const controlTransition = `transform ${duration.fast} ${easing.out}, box-shadow ${duration.fast} ${easing.out}, background ${duration.base} ${easing.standard}, border-color ${duration.base} ${easing.standard}`;
+/** Shared button/interactive-control transition -- hover lift, press landing. */
+export const controlTransition = `transform ${duration.fast} ${easing.out}, box-shadow ${duration.fast} ${easing.out}`;
 
-/** Fill/width transitions for bars and meters. */
-export const fillTransition = `width ${duration.slow} ${easing.standard}`;
+/** Linear width transition for determinate progress bars and meters. */
+export const fillTransition = `width ${duration.fill} ${easing.linear}`;

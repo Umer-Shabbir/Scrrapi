@@ -5,7 +5,7 @@
 :root {
   /* ground & ink */
   --ink: #111111;
-  --ink-60: #6b6b63;
+  --ink-60: #5a5a52;
   --bg: #fff9ec;
   --white: #ffffff;
   --sand: #f2eedd;
@@ -19,6 +19,16 @@
   --purple: #b18cff;
   --orange: #ff8a3d;
   --on-accent: #111111;
+  --on-accent-muted: #3d3a2f;
+
+  /* type scale (T11: 7-step scale, 11px floor for readable data) */
+  --fs-micro: 11px;
+  --fs-small: 12px;
+  --fs-body: 13.5px;
+  --fs-h3: 16px;
+  --fs-h2: 20px;
+  --fs-h1: 28px;
+  --fs-stat: 28px;
 
   /* high-contrast text accents on light/dark surfaces */
   --text-blue: #1d4ed8;
@@ -73,6 +83,8 @@ html,
 body {
   background-color: var(--bg);
   color: var(--ink);
+  overflow-x: clip;
+  max-width: 100vw;
 }
 
 input,

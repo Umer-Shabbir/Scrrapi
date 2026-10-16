@@ -1,15 +1,31 @@
-/* App-wide motion primitives for the neobrutalist system. Global, imported
-   once (main.tsx), so every screen gets consistent feedback for free instead
-   of each page inventing its own transitions -- rule #7 (reuse before
-   duplication), applied to motion the same as components/tokens.
+/* App-wide mechanical motion primitives for the neo-brutalist design system
+   (DESIGN.md §7 & §12). Global, imported once in main.tsx so every screen
+   shares one consistent physical feel.
 
-   Respects prefers-reduced-motion: every non-essential animation collapses to
-   an instant state change for users who've asked the OS for it. */
+   Design rules enforced here:
+   - Mechanical, not organic: linear / hard ease-out only, no bounce/overshoot.
+   - Nothing scales (no zoom/pop-scale effects) and nothing rotates in motion.
+   - Hard-shadow lift/press physics: shadows stay anchored while controls move.
+   - Flat colors only: no gradient shimmer sweeps on skeletons.
+   - Interactive transitions stay <= 300ms; live-feed flash decays over 600ms.
+   - prefers-reduced-motion drops every translate/slide/clip to instant state
+     changes while keeping gentle opacity fades where meaningful. */
 
 @keyframes neoFadeInUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes neoRowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -26,124 +42,303 @@
   }
 }
 
-@keyframes neoPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@keyframes neoShimmer {
+@keyframes neoStampReveal {
   from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-
-@keyframes neoPopIn {
-  from {
-    transform: scale(0.6);
     opacity: 0;
+    transform: translateY(-2px);
   }
   to {
-    transform: scale(1);
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
-/* Route-level content: fades/slides in on mount so navigating between
-   screens reads as a transition rather than a hard swap. */
-.neo-page-enter {
-  animation: neoFadeInUp 220ms cubic-bezier(0.2, 0, 0, 1);
+@keyframes neoClipRevealDown {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
 }
 
-/* List/table rows: staggered mount-in via --neo-delay set per-row (index *
-   ~24ms, capped by the caller) so a populated table doesn't just pop in as
-   one flat block. */
-.neo-row-enter {
-  animation: neoFadeInUp 260ms cubic-bezier(0.2, 0, 0, 1) both;
-  animation-delay: var(--neo-delay, 0ms);
+@keyframes neoClipRevealUp {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
 }
 
-/* Skeleton loading blocks: shared shimmer sweep so every screen's bespoke
-   skeleton (Dashboard, Results, Team, Audit Log, ...) reads as "loading"
-   the same way instead of a flat static grey block. */
-.neo-skeleton {
-  background: linear-gradient(90deg, var(--rule) 25%, var(--sand) 50%, var(--rule) 75%);
-  background-size: 200% 100%;
-  animation: neoShimmer 1.4s ease-in-out infinite;
-}
-
-/* Small state-change pop -- badges/checks/icons flipping state. */
-.neo-pop {
-  animation: neoPopIn 160ms cubic-bezier(0, 0, 0, 1);
-}
-
-/* Overlay scrim (mobile sidebar drawer, Lead Detail drawer, Onboarding) --
-   fades in rather than appearing instantly. */
-.neo-scrim-enter {
-  animation: neoFadeIn 180ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-/* Drawer/panel sliding in from an edge. Direction set by the caller via
-   --neo-slide-from (a transform value), so one keyframe serves left/right/
-   bottom-anchored panels alike. */
 @keyframes neoSlideIn {
   from {
-    transform: var(--neo-slide-from, translateX(100%));
+    opacity: 0;
+    transform: var(--neo-slide-from, translateX(24px));
   }
   to {
+    opacity: 1;
     transform: translateX(0);
   }
 }
+
+@keyframes neoModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes neoModalEnterCentered {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 24px));
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+
+@keyframes neoToastEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes neoLiveSlide {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes neoLiveFlash {
+  from {
+    background-color: var(--tint-unread);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes neoMarchStep {
+  0%,
+  33% {
+    opacity: 1;
+  }
+  34%,
+  100% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes neoBlinkDot {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.3;
+  }
+}
+
+/* Route-level content: crisp 180ms straight-line snap on navigation. */
+.neo-page-enter {
+  animation: neoFadeInUp 180ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Table / list rows: tight staggered mount-in via --neo-delay. */
+.neo-row-enter {
+  animation: neoRowEnter 180ms cubic-bezier(0, 0, 0, 1) both;
+  animation-delay: var(--neo-delay, 0ms);
+}
+
+/* Skeleton loading blocks: static flat surface per DESIGN.md §6 & §12
+   ("Static skeleton blocks — no shimmer sweeps"). */
+.neo-skeleton {
+  background: var(--sand);
+}
+
+/* Small state-change stamp -- ticks, radio squares, status badges.
+   Replaces scale() pop to obey DESIGN.md §7 ("Nothing scales"). */
+.neo-pop {
+  animation: neoStampReveal 120ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Overlay scrim: flat dark veil fades in 160ms with zero blur. */
+.neo-scrim-enter {
+  animation: neoFadeIn 160ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Drawer/panel sliding in from an edge. Direction via --neo-slide-from. */
 .neo-slide-enter {
-  animation: neoSlideIn 220ms cubic-bezier(0.2, 0, 0, 1);
+  animation: neoSlideIn 180ms cubic-bezier(0, 0, 0, 1);
 }
 
-/* NeoButton's marching-squares loading indicator: each square pulses out of
-   phase (animationDelay set inline per-square) so the group reads as motion
-   sweeping across rather than three dots blinking in sync. */
+/* Modal panels: slide up 24px and fade in 180ms (DESIGN.md §7). */
+.neo-modal-enter {
+  animation: neoModalEnter 180ms cubic-bezier(0, 0, 0, 1);
+}
+.neo-modal-enter-centered {
+  animation: neoModalEnterCentered 180ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Toast notifications: slide up 16px in 160ms (DESIGN.md §7). */
+.neo-toast-enter {
+  animation: neoToastEnter 160ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Tab panel content swap: crisp 140ms vertical snap. */
+.neo-tab-enter {
+  animation: neoRowEnter 140ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Expandable detail rows/panels: razor-sharp clip reveal (160ms ease-out). */
+.neo-expand-enter {
+  animation: neoClipRevealDown 160ms cubic-bezier(0, 0, 0, 1);
+}
+
+/* Chart bars: rise straight up from the baseline without scaling stroke width. */
+.neo-bar-enter {
+  animation: neoClipRevealUp 260ms linear both;
+  animation-delay: var(--neo-delay, 0ms);
+}
+
+/* Live feed row insert: 200ms slide-in + 600ms flat yellow flash decay. */
+.neo-live-row {
+  animation:
+    neoLiveSlide 200ms cubic-bezier(0, 0, 0, 1),
+    neoLiveFlash 600ms linear;
+}
+
+/* Marching squares & live indicator dot: stepped mechanical blink instead of
+   soft sine fading. */
 .neo-pulse-square {
-  animation: neoPulse 900ms ease-in-out infinite;
+  animation: neoBlinkDot 900ms steps(1, end) infinite;
+}
+.neo-march-square {
+  animation: neoMarchStep 1200ms steps(1, end) infinite;
 }
 
-/* NeoButton hover/press: a small lift on hover, settling flat on press --
-   the shadow shortening on press reads as the button physically depressing,
-   matching the system's hard-shadow language instead of a generic opacity
-   fade. Ghost variant (no shadow/border) intentionally gets no lift. */
+/* Hard-shadow button/card physics (DESIGN.md §6 & §7):
+   - Rest: border + anchored offset shadow (--neo-shadow-rest).
+   - Hover: lifts (-1px, -1px) and shadow expands (+1px, +1px) so the shadow
+     stays anchored to the surface below.
+   - Press: snaps down (+3px, +3px default, customizable via --neo-press-x/y)
+     in 80ms linear with shadow collapsed to 0 0 -- it physically lands. */
 .neo-btn-liftable {
-  transition: transform 120ms cubic-bezier(0, 0, 0, 1), box-shadow 120ms cubic-bezier(0, 0, 0, 1);
+  transition:
+    transform 120ms cubic-bezier(0, 0, 0, 1),
+    box-shadow 120ms cubic-bezier(0, 0, 0, 1);
 }
 .neo-btn-liftable:not(:disabled):hover {
   transform: translate(-1px, -1px);
+  box-shadow: var(--neo-shadow-hover, 5px 5px 0px 0px var(--ink)) !important;
 }
 .neo-btn-liftable:not(:disabled):active {
-  transform: translate(1px, 1px);
+  transition-duration: 80ms;
+  transition-timing-function: linear;
+  transform: translate(var(--neo-press-x, 3px), var(--neo-press-y, 3px));
+  box-shadow: 0px 0px 0px 0px var(--ink) !important;
+}
+
+/* Secondary / flat bordered buttons (no resting shadow) gain a crisp 2px
+   offset shadow on hover and settle back flat on press. */
+.neo-btn-flat {
+  transition:
+    transform 120ms cubic-bezier(0, 0, 0, 1),
+    box-shadow 120ms cubic-bezier(0, 0, 0, 1);
+}
+.neo-btn-flat:not(:disabled):hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 2px 2px 0px 0px var(--ink) !important;
+}
+.neo-btn-flat:not(:disabled):active {
+  transition-duration: 80ms;
+  transition-timing-function: linear;
+  transform: translate(0, 0);
   box-shadow: none !important;
 }
 
+/* Tab button crisp hover snap without animating the active yellow fill. */
+.neo-tab-btn:not([aria-selected="true"]):hover {
+  background: var(--sand) !important;
+}
+
+/* Subtle interactive press for small icon controls in headers/drawers. */
+.neo-icon-btn {
+  transition:
+    transform 100ms cubic-bezier(0, 0, 0, 1),
+    box-shadow 100ms cubic-bezier(0, 0, 0, 1),
+    background-color 100ms linear;
+}
+.neo-icon-btn:not(:disabled):hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 2px 2px 0px 0px var(--ink);
+}
+.neo-icon-btn:not(:disabled):active {
+  transition-duration: 80ms;
+  transition-timing-function: linear;
+  transform: translate(0, 0);
+  box-shadow: none;
+}
+
+/* Reduced motion (DESIGN.md §7): drop every translate, slide, and clip-path
+   to instant state changes while preserving opacity fades. */
 @media (prefers-reduced-motion: reduce) {
   .neo-page-enter,
   .neo-row-enter,
   .neo-pop,
   .neo-scrim-enter,
   .neo-slide-enter,
-  .neo-pulse-square,
-  .neo-btn-liftable {
+  .neo-modal-enter,
+  .neo-modal-enter-centered,
+  .neo-toast-enter,
+  .neo-tab-enter,
+  .neo-expand-enter,
+  .neo-live-row {
+    animation: neoFadeIn 120ms linear !important;
+  }
+  .neo-bar-enter {
     animation: none !important;
+    clip-path: none !important;
+  }
+  .neo-pulse-square,
+  .neo-march-square {
+    animation: none !important;
+  }
+  .neo-btn-liftable,
+  .neo-btn-flat,
+  .neo-icon-btn {
     transition: none !important;
   }
   .neo-btn-liftable:not(:disabled):hover,
-  .neo-btn-liftable:not(:disabled):active {
+  .neo-btn-liftable:not(:disabled):active,
+  .neo-btn-flat:not(:disabled):hover,
+  .neo-btn-flat:not(:disabled):active,
+  .neo-icon-btn:not(:disabled):hover,
+  .neo-icon-btn:not(:disabled):active {
     transform: none !important;
   }
   .neo-skeleton {
     animation: none !important;
-    background: var(--rule);
+    background: var(--sand);
   }
 }

@@ -14,9 +14,21 @@ export const color = {
   purple: "var(--purple)",
   orange: "var(--orange)",
   onAccent: "var(--on-accent)",
+  onAccentMuted: "var(--on-accent-muted)",
   sand: "var(--sand)",
   rule: "var(--rule)",
   bg: "var(--bg)",
+} as const;
+
+// Consolidated 7-step type scale (T11). Minimum readable size is 11px.
+export const fs = {
+  micro: 11,
+  small: 12,
+  body: 13.5,
+  h3: 16,
+  h2: 20,
+  h1: 28,
+  stat: 28,
 } as const;
 
 // High-contrast text variants for use on light/dark surfaces (white / bg / sand).
