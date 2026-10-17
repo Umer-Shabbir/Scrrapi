@@ -20,30 +20,44 @@ export default function NeoCheckbox({ checked, onChange, disabled }: NeoCheckbox
       disabled={disabled}
       onClick={onChange}
       style={{
-        width: 18,
-        height: 18,
+        width: 28,
+        height: 28,
+        margin: -5,
         padding: 0,
         display: "grid",
         placeItems: "center",
-        background: disabled ? color.sand : checked ? color.blue : color.white,
-        border: `3px solid ${disabled ? color.rule : color.ink}`,
-        borderRadius: 0,
+        background: "transparent",
+        border: "none",
         cursor: disabled ? "default" : "pointer",
         flexShrink: 0,
-        transition: "background 120ms cubic-bezier(0.2, 0, 0, 1), border-color 120ms cubic-bezier(0.2, 0, 0, 1)",
       }}
     >
-      {checked && (
-        <svg key="tick" className="neo-pop" width="14" height="14" viewBox="0 0 14 14" fill="none">
-          <path
-            d="M2.5 7.5L5.5 10.5L11.5 3.5"
-            stroke={color.onAccent}
-            strokeWidth="2.5"
-            strokeLinecap="square"
-            strokeLinejoin="miter"
-          />
-        </svg>
-      )}
+      <span
+        aria-hidden="true"
+        style={{
+          width: 18,
+          height: 18,
+          display: "grid",
+          placeItems: "center",
+          boxSizing: "border-box",
+          background: disabled ? color.sand : checked ? color.blue : color.white,
+          border: `3px solid ${disabled ? color.rule : color.ink}`,
+          borderRadius: 0,
+          transition: "background 100ms linear, border-color 100ms linear",
+        }}
+      >
+        {checked && (
+          <svg key="tick" className="neo-pop" width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path
+              d="M2.5 7.5L5.5 10.5L11.5 3.5"
+              stroke={color.onAccent}
+              strokeWidth="2.5"
+              strokeLinecap="square"
+              strokeLinejoin="miter"
+            />
+          </svg>
+        )}
+      </span>
     </button>
   );
 }

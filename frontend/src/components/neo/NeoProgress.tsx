@@ -2,6 +2,7 @@
 // 3px ink border, sand track, blue fill, percentage outside the bar. Meter
 // (quota-style thresholds) isn't used yet -- no screen has real quota data.
 
+import { fillTransition } from "../../theme/motion";
 import { color, font } from "../../theme/neobrutalist";
 
 interface NeoProgressProps {
@@ -34,10 +35,8 @@ export default function NeoProgress({ pct, width = 100, showLabel = true }: NeoP
             height: 10,
             width: `${clamped}%`,
             background: color.blue,
-            // Fill eases toward its new width instead of jumping -- progress
-            // that visibly moves reads as "actively updating," a flat jump
-            // reads as a static number relabeled.
-            transition: "width 280ms cubic-bezier(0.2, 0, 0, 1)",
+            // Linear 300ms fill per DESIGN.md §7 -- mechanical, no soft easing.
+            transition: fillTransition,
           }}
         />
       </span>
@@ -46,11 +45,12 @@ export default function NeoProgress({ pct, width = 100, showLabel = true }: NeoP
           style={{
             fontFamily: font.body,
             fontWeight: 700,
-            fontSize: "10.5px",
+            fontSize: 11,
             letterSpacing: "0.315px",
             textTransform: "uppercase",
             color: color.ink,
             whiteSpace: "nowrap",
+            fontVariantNumeric: "tabular-nums",
           }}
         >
           {Math.round(clamped)}%

@@ -19,17 +19,16 @@ interface NeoButtonProps {
   "aria-describedby"?: string;
 }
 
-// Marches left-to-right in a loop (each square's opacity pulses out of phase)
-// rather than sitting static -- a "loading" indicator that doesn't move reads
-// as stalled, not busy.
+// Marches left-to-right in crisp stepped beats (400ms apart per DESIGN.md §6)
+// so indeterminate loading reads as mechanical progress, not a soft blink.
 function MarchingSquares({ fill }: { fill: string }) {
   return (
     <span style={{ display: "flex", gap: 4 }}>
       {[0, 1, 2].map((i) => (
         <span
           key={i}
-          className="neo-pulse-square"
-          style={{ width: 6, height: 6, background: fill, display: "block", animationDelay: `${i * 160}ms` }}
+          className="neo-march-square"
+          style={{ width: 6, height: 6, background: fill, display: "block", animationDelay: `${i * 400}ms` }}
         />
       ))}
     </span>
@@ -75,10 +74,11 @@ export default function NeoButton({
 
   let style: React.CSSProperties;
   let labelColor: string = color.ink;
-  // Only bordered/shadowed variants get the hover-lift/press-settle treatment
-  // -- ghost has no shadow to shorten, and an inactive button shouldn't
-  // invite interaction it doesn't accept.
-  let liftable = false;
+  // Bordered/shadowed buttons obey hard-shadow lift/press physics (DESIGN.md §6):
+  // - primary/destructive rest at 4px shadow, hover lifts to 5px, press lands at +3/+3
+  // - secondary rests flat, hover lifts to a 2px shadow, press lands flat
+  // - ghost and inactive controls stay static
+  let motionClass: string | undefined;
   if (variant === "ghost") {
     style = { ...base, border: "3px solid transparent", background: "transparent" };
   } else if (inactive) {
@@ -87,14 +87,14 @@ export default function NeoButton({
   } else if (variant === "primary") {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.blue, boxShadow: shadow.sm };
     labelColor = color.onAccent;
-    liftable = true;
+    motionClass = "neo-btn-liftable";
   } else if (variant === "destructive") {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.pink, boxShadow: shadow.sm };
     labelColor = color.onAccent;
-    liftable = true;
+    motionClass = "neo-btn-liftable";
   } else {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.white };
-    liftable = true;
+    motionClass = "neo-btn-flat";
   }
 
   return (
@@ -106,7 +106,7 @@ export default function NeoButton({
       title={title}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
-      className={liftable ? "neo-btn-liftable" : undefined}
+      className={motionClass}
       style={{ ...style, color: labelColor }}
     >
       {loading ? <MarchingSquares fill={labelColor} /> : children}

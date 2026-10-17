@@ -20,22 +20,36 @@ export default function NeoRadio({ checked, onChange, disabled }: NeoRadioProps)
       disabled={disabled}
       onClick={onChange}
       style={{
-        width: 18,
-        height: 18,
+        width: 28,
+        height: 28,
+        margin: -5,
         padding: 0,
         display: "grid",
         placeItems: "center",
-        background: disabled ? color.sand : color.white,
-        border: `3px solid ${disabled ? color.rule : color.ink}`,
-        borderRadius: 0,
+        background: "transparent",
+        border: "none",
         cursor: disabled ? "default" : "pointer",
         flexShrink: 0,
-        transition: "border-color 120ms cubic-bezier(0.2, 0, 0, 1)",
       }}
     >
-      {checked && (
-        <span key="dot" className="neo-pop" style={{ width: 8, height: 8, background: disabled ? color.ink60 : color.ink }} />
-      )}
+      <span
+        aria-hidden="true"
+        style={{
+          width: 18,
+          height: 18,
+          display: "grid",
+          placeItems: "center",
+          boxSizing: "border-box",
+          background: disabled ? color.sand : color.white,
+          border: `3px solid ${disabled ? color.rule : color.ink}`,
+          borderRadius: 0,
+          transition: "border-color 100ms linear",
+        }}
+      >
+        {checked && (
+          <span key="dot" className="neo-pop" style={{ width: 8, height: 8, background: disabled ? color.ink60 : color.ink }} />
+        )}
+      </span>
     </button>
   );
 }

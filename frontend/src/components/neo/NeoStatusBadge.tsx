@@ -15,6 +15,16 @@ const FILL: Record<JobStatus, string> = {
   cancelled: color.sand,
 };
 
+// Chips that flip background (sand) must flip foreground (ink); accent chips flip neither (onAccent).
+const FG: Record<JobStatus, string> = {
+  queued: color.ink,
+  running: color.onAccent,
+  paused: color.onAccent,
+  done: color.onAccent,
+  error: color.onAccent,
+  cancelled: color.ink,
+};
+
 const GLYPH: Record<JobStatus, string> = {
   queued: "●",
   running: "●",
@@ -33,19 +43,19 @@ export default function NeoStatusBadge({ status }: { status: JobStatus }) {
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        height: 18,
+        height: 20,
         minWidth: 80,
         padding: "0 8px",
         border: `2px solid ${color.ink}`,
         background: FILL[status] ?? color.sand,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: "10.5px",
+        fontSize: 11,
         letterSpacing: "0.42px",
         textTransform: "uppercase",
-        color: color.onAccent,
+        color: FG[status] ?? color.ink,
         whiteSpace: "nowrap",
-        transition: "background 160ms cubic-bezier(0.2, 0, 0, 1)",
+        transition: "background 120ms linear",
       }}
     >
       <span className={status === "running" ? "neo-pulse-square" : undefined} style={{ display: "inline-block" }}>

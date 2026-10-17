@@ -103,8 +103,8 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
                       failure mode ("text stays ink-colored on every fill"). */}
                   {consoleErrors.map((line, i) => (
                     <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                      <span style={{ color: color.pink, fontSize: 10, lineHeight: "16px" }}>●</span>
-                      <span style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink, wordBreak: "break-word", flex: 1 }}>
+                      <span style={{ color: color.pink, fontSize: 11, lineHeight: "16px" }}>●</span>
+                      <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink, wordBreak: "break-word", flex: 1 }}>
                         {line}
                       </span>
                     </div>

@@ -3,8 +3,8 @@
 // `<div className="neo-skeleton" style={{ height }} />`) that don't read as
 // "a table is loading" or "a card grid is loading" the way the rest of this
 // system's bold-border/hard-shadow language does everywhere else. These
-// variants wrap the same `.neo-skeleton` shimmer (animations.css) in the
-// actual shape of the content they stand in for, ink-bordered like every
+// variants wrap `.neo-skeleton` (static flat sand fill per DESIGN.md §6 & §12)
+// in the actual shape of the content they stand in for, ink-bordered like every
 // other surface in the system.
 
 import { color } from "../../theme/neobrutalist";

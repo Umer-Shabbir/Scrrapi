@@ -10,14 +10,14 @@ import { color as colorTokens, font, textColor } from "../../theme/neobrutalist"
 interface InlineWarningProps {
   children: React.ReactNode;
   /** Matches the text color the call site used to hand-set on its own `<p>`
-   * -- ink for a neutral note, pink for a hard failure. */
-  tone?: "ink" | "pink";
+   * -- ink for a neutral note, pink for a hard failure, onAccent when seated on an accent fill. */
+  tone?: "ink" | "pink" | "onAccent";
   fontSize?: number;
   fontWeight?: 400 | 500 | 700;
 }
 
 export default function InlineWarning({ children, tone = "pink", fontSize = 12, fontWeight = 700 }: InlineWarningProps) {
-  const textColorValue = tone === "pink" ? textColor.pink : colorTokens.ink;
+  const textColorValue = tone === "pink" ? textColor.pink : tone === "onAccent" ? colorTokens.onAccent : colorTokens.ink;
   return (
     <p
       style={{
