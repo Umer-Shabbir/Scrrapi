@@ -42,60 +42,55 @@ const COMPLIANCE_PANES = [
   {
     title: "YOUR OBLIGATIONS",
     body: "Scraped and enriched data may include personal data under GDPR and CCPA — names, emails and phone numbers tied to an identifiable person. You are the data controller for what you collect and store. That means honoring deletion and access requests, keeping a lawful basis for outreach, and not retaining data longer than the purpose requires. MapScrape gives you suppression, retention limits and an audit log — it does not make these decisions for you.",
-    cta: "START TOUR →",
+    cta: "FINISH COMPLIANCE",
     note: "Confirming writes a timestamped row to the audit log under your account.",
   },
 ];
 
-const TOUR_STEPS: { anchor: "jobs" | "categories" | "locations" | "templates" | "schedules" | "suppression" | "proxies" | "integrations" | "team" | "settings"; title: string; body: string }[] = [
+const TOUR_STEPS: { anchor: "dashboard" | "scraper" | "templates" | "schedules" | "suppression" | "proxies" | "integrations" | "team" | "settings"; title: string; body: string }[] = [
   {
-    anchor: "categories",
-    title: "1. Define Categories",
-    body: 'Start by listing the kinds of businesses you want to target (e.g. "Roofers", "HVAC").',
+    anchor: "dashboard",
+    title: "1. Dashboard Overview",
+    body: "Monitor scraping metrics, proxy health, quick actions, and live job activity in one place.",
   },
   {
-    anchor: "locations",
-    title: "2. Pick Locations",
-    body: "Add the areas to search — cities, zip codes, or global radius options.",
-  },
-  {
-    anchor: "jobs",
-    title: "3. Run Jobs",
-    body: "Combine your categories and locations into a job and start scraping Google or Bing Maps.",
+    anchor: "scraper",
+    title: "2. Run the Scraper",
+    body: "Configure keywords, areas, and enrichment in the wizard, launch jobs, and watch them run live.",
   },
   {
     anchor: "templates",
-    title: "4. Create Templates",
+    title: "3. Create Templates",
     body: "Save your favorite category and location combinations into a template to reuse later.",
   },
   {
     anchor: "schedules",
-    title: "5. Automate with Schedules",
+    title: "4. Automate with Schedules",
     body: "Set up automatic scraping jobs running daily, weekly, or at custom intervals.",
   },
   {
     anchor: "suppression",
-    title: "6. Suppression Lists",
+    title: "5. Suppression Lists",
     body: "Keep track of businesses you’ve already contacted so they are filtered out dynamically.",
   },
   {
     anchor: "proxies",
-    title: "7. Add Proxies",
+    title: "6. Add Proxies",
     body: "Enhance your scraping throughput by setting up proxy pools for headless instances.",
   },
   {
     anchor: "integrations",
-    title: "8. Push to CRM",
+    title: "7. Push to CRM",
     body: "Connect your HubSpot, GoHighLevel, or Pipedrive for automatic two-way lead updates.",
   },
   {
     anchor: "team",
-    title: "9. Invite your Team",
+    title: "8. Invite your Team",
     body: "Add operators to help manage data pipelines or restrict access for teammates.",
   },
   {
     anchor: "settings",
-    title: "10. Enrichment Settings",
+    title: "9. Enrichment Settings",
     body: "Turn on Deep Site Crawling or Waterfall Enrichment to get personal emails and decision makers.",
   }
 ];
@@ -139,19 +134,25 @@ function ComplianceModal({ pane, onNext, pending, error }: { pane: number; onNex
           ))}
         </div>
       </div>
-      <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", zIndex: 1000, display: "grid", placeItems: "center" }}>
-        <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 640, maxWidth: "calc(100vw - 32px)" }}>
+      <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", zIndex: 1000, display: "grid", placeItems: "center" }}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="compliance-modal-title"
+          className="neo-modal-enter"
+          style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 640, maxWidth: "calc(100vw - 32px)" }}
+        >
           <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, padding: "16px 20px" }}>
             <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 15, letterSpacing: "0.15px", color: color.white }}>
               BEFORE YOU START
             </span>
           </div>
           <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-            <StepBar total={COMPLIANCE_PANES.length + TOUR_STEPS.length} current={pane} />
-            <h2 style={{ margin: 0, fontFamily: font.head, fontSize: 18, color: color.ink }}>{spec.title}</h2>
+            <StepBar total={COMPLIANCE_PANES.length} current={pane} />
+            <h2 id="compliance-modal-title" style={{ margin: 0, fontFamily: font.head, fontSize: 18, color: color.ink }}>{spec.title}</h2>
             <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink }}>{spec.body}</p>
             {spec.note && (
-              <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 10.5, color: color.ink60 }}>{spec.note}</p>
+              <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>{spec.note}</p>
             )}
             {error && (
               <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>{error}</p>
@@ -170,6 +171,14 @@ function TourCallout({ step, index, onNext, onSkip, isLast }: { step: (typeof TO
   const [rect, setRect] = useState<{ top: number; left: number; height: number } | null>(null);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onSkip();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onSkip]);
+
+  useEffect(() => {
     const el = document.querySelector<HTMLElement>(`[data-tour-anchor="${step.anchor}"]`);
     if (!el) {
       setRect(null);
@@ -177,35 +186,57 @@ function TourCallout({ step, index, onNext, onSkip, isLast }: { step: (typeof TO
     }
     const update = () => {
       const r = el.getBoundingClientRect();
+      // Only anchor beside the element if it is visible with room to its right
+      // so the coach mark never obscures its target (T14).
+      if (r.width === 0 || r.height === 0 || r.right + 304 > window.innerWidth) {
+        setRect(null);
+        return;
+      }
       setRect({ top: r.top, left: r.right, height: r.height });
     };
     update();
     window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
   }, [step.anchor]);
 
-  // No matching nav item found (route removed/renamed) -- fall back to a
-  // centered callout rather than silently vanishing mid-tour.
+  // Clamp vertically within the viewport; fall back to bottom-right non-blocking dock
+  // when anchored off-screen or on mobile so content & target stay visible.
+  const clampedTop = rect
+    ? Math.max(76, Math.min(window.innerHeight - 220, rect.top + rect.height / 2 - 90))
+    : 0;
   const position: React.CSSProperties = rect
-    ? { position: "fixed", top: rect.top + rect.height / 2 - 90, left: rect.left + 16, zIndex: 1000 }
-    : { position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 1000 };
+    ? { position: "fixed", top: clampedTop, left: rect.left + 16, zIndex: 980 }
+    : { position: "fixed", bottom: 16, right: 16, zIndex: 980 };
 
   return (
-    <div style={{ ...position, background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.sm, width: 280, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-      {/* 3 previously built compliance steps + the amount of tour steps */}
-      <StepBar total={COMPLIANCE_PANES.length + TOUR_STEPS.length} current={index + COMPLIANCE_PANES.length + 1} />
-      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink }}>{step.title}</span>
-      <p style={{ margin: 0, fontFamily: font.body, fontSize: 11.5, color: color.ink }}>{step.body}</p>
+    <aside
+      key={index}
+      role="status"
+      aria-label={`Product tour step ${index + 1} of ${TOUR_STEPS.length}`}
+      className="neo-modal-enter"
+      style={{ ...position, background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.sm, width: "min(280px, calc(100vw - 32px))", padding: 16, display: "flex", flexDirection: "column", gap: 10 }}
+    >
+      <StepBar total={TOUR_STEPS.length} current={index + 1} />
+      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: color.ink }}>{step.title}</span>
+      <p style={{ margin: 0, fontFamily: font.body, fontSize: 12, color: color.ink }}>{step.body}</p>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         {!isLast && (
-          <button type="button" onClick={onSkip} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, color: color.ink }}>
+          <button
+            type="button"
+            onClick={onSkip}
+            style={{ border: "none", background: "transparent", cursor: "pointer", minHeight: 32, padding: "0 4px", fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink }}
+          >
             SKIP TOUR
           </button>
         )}
         <div style={{ flex: 1 }} />
         <NeoButton variant="primary" size="sm" onClick={onNext}>{isLast ? "FINISH TOUR" : "NEXT"}</NeoButton>
       </div>
-    </div>
+    </aside>
   );
 }
 

@@ -12,11 +12,12 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import LightModeIcon from "@mui/icons-material/LightMode";
 import LogoutIcon from "@mui/icons-material/Logout";
+import KeyboardDoubleArrowLeftSharpIcon from "@mui/icons-material/KeyboardDoubleArrowLeftSharp";
+import KeyboardDoubleArrowRightSharpIcon from "@mui/icons-material/KeyboardDoubleArrowRightSharp";
 import MenuIcon from "@mui/icons-material/Menu";
 import SearchIcon from "@mui/icons-material/Search";
-import WorkOutlineIcon from "@mui/icons-material/WorkOutline";
-import CategoryIcon from "@mui/icons-material/Category";
-import PlaceIcon from "@mui/icons-material/Place";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
+import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import DescriptionIcon from "@mui/icons-material/Description";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import LayersIcon from "@mui/icons-material/Layers";
@@ -37,12 +38,14 @@ import MonitorHeartIcon from "@mui/icons-material/MonitorHeart";
 import TuneIcon from "@mui/icons-material/Tune";
 import PersonIcon from "@mui/icons-material/Person";
 import type { SvgIconComponent } from "@mui/icons-material";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useColorMode } from "../ColorModeContext";
 import OnboardingFlow from "./OnboardingFlow";
-import { useJobDraft } from "../state/JobDraftContext";
 import { color, font, shadow, mq, scrim } from "../theme/neobrutalist";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import type { JobStats } from "../types";
 
 // Cross-cutting #4 (SCREENLIST.md): at <=768px the sidebar must collapse
 // behind a hamburger trigger and open as a scrimmed overlay drawer instead
@@ -64,7 +67,7 @@ interface NavItem {
    * to this nav item's real DOM position, read via getBoundingClientRect --
    * not a fixed pixel offset, so a callout still lands on its target if the
    * sidebar ever reflows. */
-  tourAnchor?: "jobs" | "categories" | "locations" | "templates" | "schedules" | "suppression" | "proxies" | "integrations" | "team" | "settings";
+  tourAnchor?: "dashboard" | "scraper" | "templates" | "schedules" | "suppression" | "proxies" | "integrations" | "team" | "settings";
   /** Cross-cutting #1: nav icons were rendering as blank placeholder squares
    * sitewide -- a real 17px outline icon per item, not a Figma-matching
    * blank box. */
@@ -72,20 +75,28 @@ interface NavItem {
 }
 
 function useNavItems(): NavItem[] {
-  const { keywords, locations } = useJobDraft();
+  const { user } = useAuth();
+  const statsQuery = useQuery({
+    queryKey: ["jobs", "stats"],
+    queryFn: () => api.get<JobStats>("/api/jobs/stats"),
+    enabled: !!user,
+    refetchInterval: 15000,
+    staleTime: 10000,
+  });
+  const runningCount = statsQuery.data?.jobsRunning ?? 0;
+
   return [
-    { label: "Jobs", to: "/", group: "RUN", tourAnchor: "jobs", icon: WorkOutlineIcon },
-    { label: "Categories", to: "/categories", group: "RUN", badge: keywords.length || undefined, tourAnchor: "categories", icon: CategoryIcon },
-    { label: "Locations", to: "/locations", group: "RUN", badge: locations.length || undefined, tourAnchor: "locations", icon: PlaceIcon },
-    { label: "Templates", to: "/templates", group: "RUN", tourAnchor: "templates", icon: DescriptionIcon },
+    { label: "Dashboard", to: "/", group: "RUN", tourAnchor: "dashboard", icon: DashboardOutlinedIcon },
+    { label: "Scraper", to: "/scraper", group: "RUN", badge: runningCount > 0 ? runningCount : undefined, tourAnchor: "scraper", icon: TravelExploreOutlinedIcon },
+    { label: "Job Templates", to: "/templates", group: "RUN", tourAnchor: "templates", icon: DescriptionIcon },
     { label: "Schedules", to: "/schedules", group: "RUN", tourAnchor: "schedules", icon: ScheduleIcon },
     { label: "All Leads", to: "/lead-sets", group: "DATA", icon: LayersIcon },
     { label: "Suppression", to: "/suppression", group: "DATA", tourAnchor: "suppression", icon: BlockIcon },
-    { label: "Automations", to: "/automations", group: "AUTOMATION", icon: AccountTreeIcon },
+    { label: "Flows", to: "/automations", group: "AUTOMATION", icon: AccountTreeIcon },
     { label: "Reports", to: "/automations/reports", group: "AUTOMATION", icon: BarChartIcon },
     { label: "Inbox", to: "/automations/inbox", group: "AUTOMATION", icon: InboxIcon },
     { label: "Follow-Up Tasks", to: "/automations/tasks", group: "AUTOMATION", icon: ForumIcon },
-    { label: "Email Accounts", to: "/automations/accounts", group: "AUTOMATION", icon: AlternateEmailIcon },
+    { label: "Connected Accounts", to: "/automations/accounts", group: "AUTOMATION", icon: AlternateEmailIcon },
     { label: "Email Templates", to: "/automations/templates", group: "AUTOMATION", icon: DraftsIcon },
     { label: "Keys & Alerts", to: "/automations/settings", group: "AUTOMATION", icon: SettingsApplicationsIcon },
     { label: "Proxies", to: "/proxies", group: "ADMIN", tourAnchor: "proxies", icon: DnsIcon },
@@ -153,6 +164,7 @@ function TopBar({ showMenuButton, isMobile, onMenuClick }: { showMenuButton: boo
             onClick={onMenuClick}
             title="Open navigation menu"
             aria-label="Open navigation menu"
+            className="neo-icon-btn"
             style={{
               width: 32,
               height: 32,
@@ -177,7 +189,10 @@ function TopBar({ showMenuButton, isMobile, onMenuClick }: { showMenuButton: boo
         <button
           type="button"
           onClick={toggle}
+          aria-label={`Switch to ${mode === "dark" ? "light" : "dark"} mode`}
+          aria-pressed={mode === "dark"}
           title={`Switch to ${mode === "dark" ? "light" : "dark"} mode`}
+          className="neo-icon-btn"
           style={{
             width: 32,
             height: 32,
@@ -209,6 +224,9 @@ function TopBar({ showMenuButton, isMobile, onMenuClick }: { showMenuButton: boo
             border: `3px solid ${color.ink}`,
             background: color.white,
             boxShadow: `2px 2px 0px 0px ${color.ink}`,
+            ["--neo-shadow-hover" as string]: `3px 3px 0px 0px ${color.ink}`,
+            ["--neo-press-x" as string]: "2px",
+            ["--neo-press-y" as string]: "2px",
             color: color.ink,
             fontFamily: font.body,
             fontWeight: 700,
@@ -230,6 +248,7 @@ function TopBar({ showMenuButton, isMobile, onMenuClick }: { showMenuButton: boo
 }
 
 const SIDEBAR_COLLAPSED_KEY = "neo_sidebar_collapsed_groups";
+const SIDEBAR_RAIL_KEY = "neo_sidebar_rail_collapsed";
 const DEFAULT_COLLAPSED_GROUPS: NavItem["group"][] = ["AUTOMATION", "ADMIN"];
 
 function loadCollapsedGroups(): Set<NavItem["group"]> {
@@ -243,15 +262,23 @@ function loadCollapsedGroups(): Set<NavItem["group"]> {
   }
 }
 
+function isWideTableRoute(pathname: string): boolean {
+  return pathname.startsWith("/results");
+}
+
 function Sidebar({
   isMobile,
   isTablet,
   open,
+  railCollapsed,
+  onToggleRail,
   onClose,
 }: {
   isMobile: boolean;
   isTablet: boolean;
   open: boolean;
+  railCollapsed: boolean;
+  onToggleRail: () => void;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -271,23 +298,11 @@ function Sidebar({
 
   const groups: NavItem["group"][] = ["RUN", "DATA", "AUTOMATION", "ADMIN"];
 
-  // Ensure the group containing the current route is expanded so the active
-  // item is always visible in the sidebar, and update browser tab title.
+  // Update browser tab title on navigation without silently mutating the
+  // user's persisted sidebar group expansion state (T9).
   useEffect(() => {
     const activeItem = items.find((item) => isActive(item.to));
     document.title = activeItem ? `${activeItem.label} — MAPSCRAPE` : "MAPSCRAPE";
-    if (!activeItem) return;
-    setCollapsedGroups((prev) => {
-      if (!prev.has(activeItem.group)) return prev;
-      const next = new Set(prev);
-      next.delete(activeItem.group);
-      try {
-        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, JSON.stringify([...next]));
-      } catch {
-        // Ignore storage quota errors
-      }
-      return next;
-    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
@@ -322,8 +337,11 @@ function Sidebar({
 
   // Tablet (>768px, <=1024px): rail stays mounted and narrows to icon-only
   // when collapsed, and expands to a full labelled overlay drawer with search
-  // & groups when the TopBar menu button is clicked.
-  const iconOnly = isTablet && !isMobile && !open;
+  // & groups when the TopBar menu button is clicked. On desktop, railCollapsed
+  // toggles the 64px icon rail (T9) so wide tables get +184px of space.
+  const iconOnly = !asDrawer && (isTablet ? !open : railCollapsed);
+
+  const showTopHeader = asDrawer || !iconOnly || (!isMobile && !isTablet);
 
   const rail = (
     <nav
@@ -337,13 +355,9 @@ function Sidebar({
         flexShrink: 0,
         borderRight: `3px solid ${color.ink}`,
         background: color.bg,
-        padding: iconOnly ? "10px 8px" : "10px 12px 20px",
         display: "flex",
         flexDirection: "column",
-        gap: 2,
-        overflowY: "auto",
-        overflowX: "hidden",
-        overscrollBehavior: "contain",
+        overflow: "hidden",
         transition: "width 160ms cubic-bezier(0.2, 0, 0, 1)",
         ...(asDrawer
           ? {
@@ -364,120 +378,172 @@ function Sidebar({
             }),
       }}
     >
-      {asDrawer && (
+      {showTopHeader && (
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingBottom: 10,
-            marginBottom: 8,
+            flexShrink: 0,
+            padding: iconOnly ? "10px 8px" : "10px 12px",
             borderBottom: `2px solid ${color.rule}`,
-            flexShrink: 0,
+            background: color.bg,
           }}
         >
-          <Brand size="sm" />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close navigation menu"
-            title="Close navigation menu"
-            style={{
-              width: 28,
-              height: 28,
-              border: `2px solid ${color.ink}`,
-              background: color.white,
-              color: color.ink,
-              cursor: "pointer",
-              fontWeight: 700,
-              fontSize: 13,
-              display: "grid",
-              placeItems: "center",
-            }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-      {!iconOnly && (
-        <div
-          style={{
-            position: "relative",
-            marginBottom: 10,
-            flexShrink: 0,
-          }}
-        >
-          <SearchIcon
-            sx={{
-              fontSize: 15,
-              color: color.ink60,
-              position: "absolute",
-              left: 8,
-              top: "50%",
-              transform: "translateY(-50%)",
-              pointerEvents: "none",
-            }}
-          />
-          <input
-            type="search"
-            id="neo-sidebar-menu-filter"
-            name="neo_sidebar_menu_filter"
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            data-lpignore="true"
-            data-1p-ignore="true"
-            data-form-type="other"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setSearch("");
-            }}
-            placeholder="Search menu..."
-            aria-label="Search sidebar menu"
-            style={{
-              width: "100%",
-              height: 30,
-              boxSizing: "border-box",
-              border: `2px solid ${color.ink}`,
-              background: color.white,
-              padding: query ? "0 26px 0 28px" : "0 8px 0 28px",
-              fontFamily: font.body,
-              fontSize: 12,
-              color: color.ink,
-              outline: "none",
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear menu search"
-              title="Clear menu search"
+          {asDrawer && (
+            <div
               style={{
-                position: "absolute",
-                right: 3,
-                top: "50%",
-                transform: "translateY(-50%)",
-                width: 24,
-                height: 24,
-                display: "grid",
-                placeItems: "center",
-                border: "none",
-                background: "transparent",
-                padding: 0,
-                cursor: "pointer",
-                fontSize: 11,
-                lineHeight: 1,
-                color: color.ink60,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingBottom: 10,
+                marginBottom: 10,
+                borderBottom: `2px solid ${color.rule}`,
               }}
             >
-              ✕
-            </button>
+              <Brand size="sm" />
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close navigation menu"
+                title="Close navigation menu"
+                style={{
+                  width: 28,
+                  height: 28,
+                  border: `2px solid ${color.ink}`,
+                  background: color.white,
+                  color: color.ink,
+                  cursor: "pointer",
+                  fontWeight: 700,
+                  fontSize: 13,
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          {(!iconOnly || (!isMobile && !isTablet)) && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              {!iconOnly && (
+                <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+                  <SearchIcon
+                    sx={{
+                      fontSize: 15,
+                      color: color.ink60,
+                      position: "absolute",
+                      left: 8,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      pointerEvents: "none",
+                    }}
+                  />
+                  <input
+                    type="search"
+                    id="neo-sidebar-menu-filter"
+                    name="neo_sidebar_menu_filter"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setSearch("");
+                    }}
+                    placeholder="Search menu..."
+                    aria-label="Search sidebar menu"
+                    style={{
+                      width: "100%",
+                      height: 32,
+                      boxSizing: "border-box",
+                      border: `2px solid ${color.ink}`,
+                      background: color.white,
+                      padding: query ? "0 26px 0 28px" : "0 8px 0 28px",
+                      fontFamily: font.body,
+                      fontSize: 12,
+                      color: color.ink,
+                      outline: "none",
+                    }}
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      aria-label="Clear menu search"
+                      title="Clear menu search"
+                      style={{
+                        position: "absolute",
+                        right: 3,
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        width: 24,
+                        height: 24,
+                        display: "grid",
+                        placeItems: "center",
+                        border: "none",
+                        background: "transparent",
+                        padding: 0,
+                        cursor: "pointer",
+                        fontSize: 11,
+                        lineHeight: 1,
+                        color: color.ink60,
+                      }}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+              {!isMobile && !isTablet && (
+                <button
+                  type="button"
+                  onClick={onToggleRail}
+                  aria-label={iconOnly ? "Expand sidebar" : "Collapse sidebar to icon rail"}
+                  aria-pressed={iconOnly}
+                  title={iconOnly ? "Expand sidebar" : "Collapse sidebar"}
+                  className="neo-sidebar-toggle"
+                  style={{
+                    width: iconOnly ? "100%" : 32,
+                    height: 32,
+                    flexShrink: 0,
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                    boxSizing: "border-box",
+                    padding: 0,
+                  }}
+                >
+                  {iconOnly ? (
+                    <KeyboardDoubleArrowRightSharpIcon sx={{ fontSize: 18 }} />
+                  ) : (
+                    <KeyboardDoubleArrowLeftSharpIcon sx={{ fontSize: 18 }} />
+                  )}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
+
+      <div
+        className="neo-sidebar-scroll"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: 2,
+          padding: iconOnly ? "10px 8px 16px" : "10px 12px 20px",
+        }}
+      >
 
       {(() => {
         const filteredItems = query
@@ -518,7 +584,8 @@ function Sidebar({
                   className="neo-sidebar-group-label"
                   style={{
                     margin: "0 0 2px",
-                    padding: "2px 4px",
+                    padding: "4px 6px",
+                    minHeight: 32,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
@@ -527,7 +594,7 @@ function Sidebar({
                     cursor: "pointer",
                     fontFamily: font.body,
                     fontWeight: 700,
-                    fontSize: 10,
+                    fontSize: 11,
                     letterSpacing: "0.45px",
                     textTransform: "uppercase",
                     color: color.ink60,
@@ -535,7 +602,7 @@ function Sidebar({
                   }}
                 >
                   <span>{group}</span>
-                  <span aria-hidden="true" style={{ fontSize: 9, lineHeight: 1 }}>
+                  <span aria-hidden="true" style={{ fontSize: 11, lineHeight: 1 }}>
                     {isCollapsed ? "▸" : "▾"}
                   </span>
                 </button>
@@ -554,7 +621,7 @@ function Sidebar({
                     aria-current={active ? "page" : undefined}
                     className="neo-sidebar-btn"
                     style={{
-                      height: 30,
+                      height: 32,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: iconOnly ? "center" : "space-between",
@@ -566,14 +633,14 @@ function Sidebar({
                       width: "100%",
                       textAlign: "left",
                       flexShrink: 0,
-                      transition:
-                        "background 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms cubic-bezier(0.2, 0, 0, 1)",
+                      /* Nav active state snaps instantaneously per DESIGN.md §7
+                         ("the yellow block does not animate"). */
                     }}
                   >
                     <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                       <Icon sx={{ fontSize: 17, color: active ? color.onAccent : color.ink, flexShrink: 0 }} />
                       {!iconOnly && (
-                        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: "12.5px", color: active ? color.onAccent : color.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: active ? color.onAccent : color.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {item.label}
                         </span>
                       )}
@@ -588,7 +655,7 @@ function Sidebar({
                           background: color.blue,
                           fontFamily: font.body,
                           fontWeight: 700,
-                          fontSize: 10,
+                          fontSize: 11,
                           color: color.onAccent,
                         }}
                       >
@@ -602,6 +669,7 @@ function Sidebar({
           );
         });
       })()}
+      </div>
     </nav>
   );
 
@@ -624,7 +692,37 @@ export default function AppLayout() {
   const isTablet = useMediaQuery(TABLET_BREAKPOINT);
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
+  const [railPref, setRailPref] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_RAIL_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [railOverride, setRailOverride] = useState<boolean | null>(null);
   const isFullBleed = /^\/(marketing\/)?automations\/[^/]+\/editor\/?$/.test(location.pathname);
+
+  // Auto-collapse to 64px icon rail on wide results routes (/results)
+  // unless the user explicitly toggled it during this visit.
+  useEffect(() => {
+    setRailOverride(null);
+  }, [location.pathname]);
+
+  const effectiveRailCollapsed =
+    railOverride !== null ? railOverride : isWideTableRoute(location.pathname) ? true : railPref;
+
+  const toggleRail = () => {
+    const next = !effectiveRailCollapsed;
+    setRailOverride(next);
+    if (!isWideTableRoute(location.pathname)) {
+      setRailPref(next);
+      try {
+        localStorage.setItem(SIDEBAR_RAIL_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
 
   // A resize back to desktop (or a route change on mobile via `go` above)
   // must not leave the drawer's fixed-position markup mounted with stale
@@ -637,7 +735,14 @@ export default function AppLayout() {
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh", background: color.bg }}>
       <TopBar showMenuButton={isMobile || isTablet} isMobile={isMobile} onMenuClick={() => setNavOpen((v) => !v)} />
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <Sidebar isMobile={isMobile} isTablet={isTablet} open={navOpen} onClose={() => setNavOpen(false)} />
+        <Sidebar
+          isMobile={isMobile}
+          isTablet={isTablet}
+          open={navOpen}
+          railCollapsed={effectiveRailCollapsed}
+          onToggleRail={toggleRail}
+          onClose={() => setNavOpen(false)}
+        />
         {/* key={pathname} forces a remount per route so neo-page-enter's
             mount animation replays on every navigation, not just first
             load. */}

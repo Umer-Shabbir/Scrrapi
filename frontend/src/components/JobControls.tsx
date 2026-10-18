@@ -63,9 +63,10 @@ function ConfirmDialog({
   return (
     <>
       {/* Flat 70% ink per spec — same convention as LeadDetailDrawer's scrim. */}
-      <div onClick={onCancel} style={{ position: "fixed", inset: 0, background: scrim, zIndex: 1000 }} />
+      <div className="neo-scrim-enter" onClick={onCancel} style={{ position: "fixed", inset: 0, background: scrim, zIndex: 1000 }} />
       <div
         role="alertdialog"
+        className="neo-modal-enter-centered"
         style={{
           position: "fixed",
           top: "50%",
@@ -81,9 +82,9 @@ function ConfirmDialog({
           flexDirection: "column",
         }}
       >
-        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.onAccent, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>{spec.title}</span>
-          <button type="button" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close dialog" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.onAccent, cursor: "pointer", fontSize: 14, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}>✕</button>
         </div>
         <div style={{ padding: 20 }}>
           <p style={{ margin: "0 0 20px", fontFamily: font.body, fontSize: 13, color: color.ink, lineHeight: 1.5 }}>{spec.body}</p>
@@ -109,6 +110,7 @@ function Toast({ text, error, onClose }: { text: string; error?: boolean; onClos
 
   return (
     <div
+      className="neo-toast-enter"
       style={{
         position: "fixed",
         bottom: 24,
@@ -125,11 +127,12 @@ function Toast({ text, error, onClose }: { text: string; error?: boolean; onClos
         maxWidth: "calc(100vw - 32px)",
       }}
     >
-      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink }}>{text}</p>
+      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13.5, color: color.onAccent }}>{text}</p>
       <button
         type="button"
+        aria-label="Dismiss notification"
         onClick={onClose}
-        style={{ border: "none", background: "transparent", cursor: "pointer", fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink, padding: 0 }}
+        style={{ border: "none", background: "transparent", cursor: "pointer", fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: color.onAccent, padding: 4, minWidth: 28, minHeight: 28, display: "grid", placeItems: "center" }}
       >
         ✕
       </button>

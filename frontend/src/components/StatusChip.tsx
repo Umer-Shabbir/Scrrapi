@@ -42,7 +42,7 @@ export default function StatusChip({ status, size = "small" }: Props) {
       color={COLORS[status] ?? "default"}
       label={status}
       icon={SPINNING.has(status) ? <CircularProgress size={12} sx={{ ml: 1 }} /> : undefined}
-      sx={{ transition: "background-color 160ms ease, border-color 160ms ease, color 160ms ease" }}
+      sx={{ transition: "background-color 120ms linear, border-color 120ms linear, color 120ms linear" }}
       className="neo-pop"
     />
   );

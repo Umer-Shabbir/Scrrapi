@@ -42,6 +42,7 @@ export default function ActivityFeed({ entries, connected, live }: Props) {
             return (
               <div
                 key={entry.eventId ?? entry.seq}
+                className="neo-live-row"
                 style={{ display: "flex", gap: 12, padding: "10px 16px", borderTop: `1px solid ${color.rule}`, alignItems: "flex-start" }}
               >
                 <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, whiteSpace: "nowrap", marginTop: 2, flexShrink: 0 }}>
