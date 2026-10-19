@@ -188,7 +188,7 @@ const OPTIONAL_COLUMNS: Column[] = [
             padding: "2px 6px",
             background: bg,
             border: `1px solid ${color.ink}`,
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: 700,
             textTransform: "uppercase",
           }}
@@ -364,7 +364,7 @@ export default function ResultsGrid({
                       padding: "10px 12px",
                       fontFamily: font.body,
                       fontWeight: 700,
-                      fontSize: "10.5px",
+                      fontSize: 11,
                       letterSpacing: "0.35px",
                       textTransform: "uppercase",
                       color: color.ink,
@@ -499,7 +499,7 @@ export default function ResultsGrid({
                         background: color.sand,
                         fontFamily: font.body,
                         fontWeight: 700,
-                        fontSize: 10,
+                        fontSize: 11,
                         color: color.ink,
                       }}
                     >

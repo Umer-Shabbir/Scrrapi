@@ -68,7 +68,7 @@ const labelStyle: React.CSSProperties = {
   margin: "0 0 6px",
   fontFamily: font.body,
   fontWeight: 700,
-  fontSize: "10.5px",
+  fontSize: 11,
   letterSpacing: "0.4px",
   textTransform: "uppercase",
   color: color.ink,
@@ -162,7 +162,7 @@ const neoSlotProps = {
         },
         "&.Mui-focused, &[aria-selected='true'].Mui-focused, &:hover": {
           backgroundColor: `${color.yellow} !important`,
-          color: color.ink,
+          color: `${color.onAccent} !important`,
         },
       },
     },
@@ -189,7 +189,7 @@ function OptionCheck({ selected }: { selected: boolean }) {
         <svg width="11" height="11" viewBox="0 0 14 14" fill="none">
           <path
             d="M2.5 7.5L5.5 10.5L11.5 3.5"
-            stroke={color.white}
+            stroke={color.onAccent}
             strokeWidth="2.8"
             strokeLinecap="square"
             strokeLinejoin="miter"
@@ -236,7 +236,7 @@ function NeoTag({
             background: "transparent",
             padding: 0,
             cursor: "pointer",
-            fontSize: 10,
+            fontSize: 11,
             lineHeight: 1,
             color: color.ink60,
           }}
@@ -748,26 +748,30 @@ export default function ZipCascadeSelect({ onChange, resetKey = 0 }: Props) {
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <NeoButton
-            size="sm"
-            variant="secondary"
-            disabled={optionCount === 0}
-            onClick={selectAllShown}
-          >
-            {searching(zipQ)
-              ? `Add all ${optionCount} matching`
-              : `Select all ${optionCount} ${unit}`}
-          </NeoButton>
-          <NeoButton
-            size="sm"
-            variant="ghost"
-            disabled={selectedCount === 0}
-            onClick={() => (areaMode ? setSelectedAreas([]) : setSelectedZips([]))}
-          >
-            Clear selection
-          </NeoButton>
-        </div>
+        {(optionCount > 0 || selectedCount > 0) && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {optionCount > 0 && (
+              <NeoButton
+                size="sm"
+                variant="secondary"
+                onClick={selectAllShown}
+              >
+                {searching(zipQ)
+                  ? `Add all ${optionCount} matching`
+                  : `Select all ${optionCount} ${unit}`}
+              </NeoButton>
+            )}
+            {selectedCount > 0 && (
+              <NeoButton
+                size="sm"
+                variant="ghost"
+                onClick={() => (areaMode ? setSelectedAreas([]) : setSelectedZips([]))}
+              >
+                Clear selection
+              </NeoButton>
+            )}
+          </div>
+        )}
 
         {page?.truncated && (
           <NeoNotice tone="warning">

@@ -129,12 +129,13 @@ function CopyButton({ value, label = "COPY" }: { value: string; label?: string }
       style={{
         border: `1.5px solid ${color.ink}`,
         background: copied ? color.green : color.sand,
-        color: color.ink,
+        color: copied ? color.onAccent : color.ink,
         cursor: "pointer",
+        minHeight: 24,
         padding: "2px 7px",
         fontFamily: font.mono,
         fontWeight: 700,
-        fontSize: 9.5,
+        fontSize: 11,
         flexShrink: 0,
       }}
     >
@@ -181,7 +182,7 @@ function ScoreDial({ value }: { value: number }) {
 function FieldRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, paddingBottom: 6, borderBottom: `1px solid ${color.rule}` }}>
-      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, color: color.ink60, textTransform: "uppercase", flexShrink: 0 }}>
+      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase", flexShrink: 0 }}>
         {label}
       </span>
       <span style={{ fontFamily: font.body, fontSize: 12.5, color: color.ink, textAlign: "right", wordBreak: "break-word" }}>
@@ -194,7 +195,7 @@ function FieldRow({ label, value }: { label: string; value: React.ReactNode }) {
 function ContactRow({
   tag,
   tagBg,
-  tagFg = color.ink,
+  tagFg,
   value,
   meta,
   href,
@@ -206,6 +207,7 @@ function ContactRow({
   meta: string;
   href?: string;
 }) {
+  const resolvedFg = tagFg ?? (tagBg === color.sand || tagBg === color.white ? color.ink : color.onAccent);
   return (
     <div
       style={{
@@ -224,10 +226,10 @@ function ContactRow({
             padding: "2px 6px",
             border: `1.5px solid ${color.ink}`,
             background: tagBg,
-            color: tagFg,
+            color: resolvedFg,
             fontFamily: font.mono,
             fontWeight: 700,
-            fontSize: 9,
+            fontSize: 11,
             flexShrink: 0,
             marginTop: 2,
           }}
@@ -255,7 +257,7 @@ function ContactRow({
               {value}
             </p>
           )}
-          <p style={{ margin: "2px 0 0", fontFamily: font.body, fontSize: 10.5, color: color.ink60 }}>
+          <p style={{ margin: "2px 0 0", fontFamily: font.body, fontSize: 11, color: color.ink60 }}>
             {meta}
           </p>
         </div>
@@ -323,7 +325,7 @@ function HeroSummary({
                 background: color.sand,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 color: color.ink,
               }}
@@ -338,8 +340,8 @@ function HeroSummary({
                   background: color.yellow,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10.5,
-                  color: color.ink,
+                  fontSize: 11,
+                  color: color.onAccent,
                 }}
               >
                 👤 {lead.decisionMaker}
@@ -353,9 +355,9 @@ function HeroSummary({
                   background: color.orange,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10,
+                  fontSize: 11,
                   textTransform: "uppercase",
-                  color: color.ink,
+                  color: color.onAccent,
                 }}
               >
                 Unclaimed GBP
@@ -369,9 +371,9 @@ function HeroSummary({
                   background: color.pink,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10,
+                  fontSize: 11,
                   textTransform: "uppercase",
-                  color: color.white,
+                  color: color.onAccent,
                 }}
               >
                 Suppressed
@@ -390,7 +392,7 @@ function HeroSummary({
                     border: `1.5px solid ${color.rule}`,
                     background: color.bg,
                     fontFamily: font.body,
-                    fontSize: 10.5,
+                    fontSize: 11,
                     color: color.ink60,
                   }}
                 >
@@ -407,14 +409,14 @@ function HeroSummary({
 
         {/* Status quick switcher */}
         <div style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-start" }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, color: color.ink60, textTransform: "uppercase", letterSpacing: "0.35px" }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase", letterSpacing: "0.35px" }}>
             Status
           </span>
           <div style={{ display: "flex", gap: 4 }}>
             {(["open", "claimed", "closed"] as LeadStatus[]).map((st) => {
               const active = lead.status === st;
               const activeBg = st === "claimed" ? color.blue : st === "closed" ? color.ink : color.yellow;
-              const activeFg = st === "claimed" || st === "closed" ? color.white : color.ink;
+              const activeFg = st === "closed" ? color.white : color.onAccent;
               return (
                 <button
                   key={st}
@@ -429,7 +431,7 @@ function HeroSummary({
                     boxShadow: active ? `2px 2px 0px ${color.ink}` : "none",
                     fontFamily: font.body,
                     fontWeight: 700,
-                    fontSize: 10,
+                    fontSize: 11,
                     textTransform: "uppercase",
                     cursor: updating ? "wait" : "pointer",
                   }}
@@ -456,7 +458,7 @@ function ContactCard({ lead }: { lead: LeadDetail }) {
       title="Contact & Channels"
       badge={
         totalCount > 0 ? (
-          <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 10, color: color.ink60 }}>
+          <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.ink60 }}>
             ({totalCount})
           </span>
         ) : null
@@ -550,7 +552,7 @@ function WebSocialsCard({ lead }: { lead: LeadDetail }) {
 
       {lead.techStack.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, color: color.ink60, textTransform: "uppercase" }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
             Tech Stack
           </span>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -563,7 +565,7 @@ function WebSocialsCard({ lead }: { lead: LeadDetail }) {
                   padding: "2px 7px",
                   fontFamily: font.mono,
                   fontWeight: 600,
-                  fontSize: 10.5,
+                  fontSize: 11,
                   color: color.ink,
                 }}
               >
@@ -575,7 +577,7 @@ function WebSocialsCard({ lead }: { lead: LeadDetail }) {
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, color: color.ink60, textTransform: "uppercase" }}>
+        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
           Social Profiles ({socials.length})
         </span>
         {socials.length === 0 && !lead.otherSocials ? (
@@ -611,6 +613,63 @@ function WebSocialsCard({ lead }: { lead: LeadDetail }) {
             Other: {lead.otherSocials}
           </p>
         )}
+        {lead.socialEnrichmentJson && Object.keys(lead.socialEnrichmentJson).length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
+              Enriched Social Details
+            </span>
+            {Object.entries(lead.socialEnrichmentJson).map(([plat, info]) => {
+              if (!info || typeof info !== "object") return null;
+              const stats: string[] = [];
+              if (info.followers != null) stats.push(`${String(info.followers)} followers`);
+              if (info.likes != null) stats.push(`${String(info.likes)} likes`);
+              if (info.postsCount != null) stats.push(`${String(info.postsCount)} posts`);
+              if (info.employees) stats.push(String(info.employees));
+              if (info.industry) stats.push(String(info.industry));
+              if (info.category) stats.push(String(info.category));
+              const desc = info.headline || info.bio || info.about;
+              return (
+                <div
+                  key={plat}
+                  style={{
+                    border: `2px solid ${color.ink}`,
+                    background: color.sand,
+                    padding: "6px 8px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 3,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                    <strong style={{ fontFamily: font.body, fontSize: 11, textTransform: "uppercase", color: color.ink }}>
+                      {plat}
+                    </strong>
+                    {Boolean(info.scrapedAt) && (
+                      <span style={{ fontFamily: font.mono, fontSize: 10, color: color.ink60 }}>
+                        {new Date(String(info.scrapedAt)).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                  {stats.length > 0 && (
+                    <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>
+                      {stats.join(" · ")}
+                    </span>
+                  )}
+                  {Boolean(desc) && (
+                    <span style={{ fontFamily: font.body, fontSize: 11.5, color: color.ink60, wordBreak: "break-word" }}>
+                      {String(desc).slice(0, 220)}
+                    </span>
+                  )}
+                  {Boolean(info.latestPostDate) && (
+                    <span style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                      Latest post: {String(info.latestPostDate)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -644,7 +703,7 @@ function LocationCard({ lead }: { lead: LeadDetail }) {
             style={{
               fontFamily: font.body,
               fontWeight: 700,
-              fontSize: 10.5,
+              fontSize: 11,
               color: textColor.blue,
               textDecoration: "none",
               display: "inline-flex",
@@ -745,7 +804,7 @@ function ReviewsSentimentCard({ lead }: { lead: LeadDetail }) {
 
       {painPointsList.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, color: textColor.pink, textTransform: "uppercase" }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: textColor.pink, textTransform: "uppercase" }}>
             Extracted Customer Pain Points ({painPointsList.length})
           </span>
           {painPointsList.map((point) => (
@@ -833,7 +892,7 @@ function LeadSetsAndTagsCard({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
         {/* Lead Sets */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, color: color.ink60, textTransform: "uppercase" }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
             Lead Set Memberships
           </span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
@@ -920,7 +979,7 @@ function LeadSetsAndTagsCard({
         {/* Tags */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, color: color.ink60, textTransform: "uppercase" }}>
+            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
               Tags ({lead.tags.length})
             </span>
             <button
@@ -934,7 +993,7 @@ function LeadSetsAndTagsCard({
                 padding: "2px 7px",
                 fontFamily: font.mono,
                 fontWeight: 700,
-                fontSize: 9.5,
+                fontSize: 11,
               }}
             >
               EDIT TAGS
@@ -993,7 +1052,7 @@ function HistoryCard({ lead }: { lead: LeadDetail }) {
       title="Change History"
       badge={
         lead.history.length > 0 ? (
-          <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 10, color: color.ink60 }}>
+          <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.ink60 }}>
             ({lead.history.length})
           </span>
         ) : null
@@ -1025,14 +1084,14 @@ function HistoryCard({ lead }: { lead: LeadDetail }) {
                     background: color.sand,
                     fontFamily: font.mono,
                     fontWeight: 700,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     textTransform: "uppercase",
                     color: color.ink,
                   }}
                 >
                   {entry.field}
                 </span>
-                <span style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                   {new Date(entry.changedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
                 </span>
               </div>
@@ -1095,6 +1154,7 @@ function DrawerShell({
           zIndex: 1001,
           display: "flex",
           flexDirection: "column",
+          ["--neo-slide-from" as string]: "translateX(36px)",
         }}
       >
         {/* Sticky Top Header */}
@@ -1307,7 +1367,7 @@ export default function LeadDetailDrawer({ jobId, leadId, onClose }: Props) {
             padding: "8px 12px",
             border: `2px solid ${color.ink}`,
             background: color.pink,
-            color: color.white,
+            color: color.onAccent,
             fontFamily: font.body,
             fontWeight: 700,
             fontSize: 12,
