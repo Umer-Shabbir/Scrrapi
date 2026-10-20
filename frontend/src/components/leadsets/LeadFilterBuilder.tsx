@@ -441,7 +441,7 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
                     color: active ? color.white : color.ink,
                     fontFamily: font.body,
                     fontWeight: 700,
-                    fontSize: 10,
+                    fontSize: 11,
                     textTransform: "uppercase",
                     cursor: "pointer",
                   }}
@@ -458,14 +458,14 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
             type="button"
             onClick={() => addRule("website", "is_empty")}
             style={{
-              height: 28,
+              minHeight: 32,
               padding: "0 10px",
               border: `2px solid ${color.ink}`,
               background: color.yellow,
-              color: color.ink,
+              color: color.onAccent,
               fontFamily: font.body,
               fontWeight: 700,
-              fontSize: 10.5,
+              fontSize: 11,
               textTransform: "uppercase",
               cursor: "pointer",
               display: "inline-flex",
@@ -487,7 +487,7 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
                 color: color.ink,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
               }}
@@ -500,7 +500,7 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
 
       {/* 1-Click Presets */}
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase" }}>
+        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
           Presets:
         </span>
         {FILTER_PRESETS.map((preset) => (
@@ -516,7 +516,7 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
               color: color.ink,
               fontFamily: font.body,
               fontWeight: 700,
-              fontSize: 10,
+              fontSize: 11,
               cursor: "pointer",
             }}
           >
@@ -546,14 +546,14 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
             <button
               type="button"
               onClick={() => addRule("website", "is_empty")}
-              style={{ height: 26, padding: "0 9px", border: `2px solid ${color.ink}`, background: color.white, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, cursor: "pointer", color: color.ink }}
+              style={{ height: 26, padding: "0 9px", border: `2px solid ${color.ink}`, background: color.white, fontFamily: font.body, fontWeight: 700, fontSize: 11, cursor: "pointer", color: color.ink }}
             >
               + Missing Column
             </button>
             <button
               type="button"
               onClick={() => addRule("email", "is_not_empty")}
-              style={{ height: 26, padding: "0 9px", border: `2px solid ${color.ink}`, background: color.white, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, cursor: "pointer", color: color.ink }}
+              style={{ height: 26, padding: "0 9px", border: `2px solid ${color.ink}`, background: color.white, fontFamily: font.body, fontWeight: 700, fontSize: 11, cursor: "pointer", color: color.ink }}
             >
               + Has Column
             </button>
@@ -584,7 +584,7 @@ export default function LeadFilterBuilder({ spec, onChange, facets }: Props) {
                     flexShrink: 0,
                     fontFamily: font.mono,
                     fontWeight: 700,
-                    fontSize: 10.5,
+                    fontSize: 11,
                     color: color.ink60,
                     textTransform: "uppercase",
                     textAlign: "center",

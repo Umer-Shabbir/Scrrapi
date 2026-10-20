@@ -37,14 +37,14 @@ interface ColumnDef {
 }
 
 const COLUMNS: ColumnDef[] = [
-  { key: "name", label: "Business", sortKey: "name", minWidth: 250, defaultVisible: true },
-  { key: "category", label: "Category", sortKey: "category", minWidth: 140, defaultVisible: true },
-  { key: "location", label: "Location", sortKey: "city", minWidth: 150, defaultVisible: true },
-  { key: "contact", label: "Contact", minWidth: 230, defaultVisible: true },
-  { key: "rating", label: "Rating", sortKey: "rating", minWidth: 110, defaultVisible: true },
-  { key: "score", label: "Score", sortKey: "score", minWidth: 86, defaultVisible: true },
-  { key: "status", label: "Status", sortKey: "status", minWidth: 105, defaultVisible: true },
-  { key: "job", label: "Source Job", sortKey: "job_name", minWidth: 150, optional: true, defaultVisible: true },
+  { key: "name", label: "Business", sortKey: "name", minWidth: 210, defaultVisible: true },
+  { key: "category", label: "Category", sortKey: "category", minWidth: 110, defaultVisible: true },
+  { key: "location", label: "Location", sortKey: "city", minWidth: 110, defaultVisible: true },
+  { key: "contact", label: "Contact", minWidth: 180, defaultVisible: true },
+  { key: "rating", label: "Rating", sortKey: "rating", minWidth: 78, defaultVisible: true },
+  { key: "score", label: "Score", sortKey: "score", minWidth: 68, defaultVisible: true },
+  { key: "status", label: "Status", sortKey: "status", minWidth: 92, defaultVisible: true },
+  { key: "job", label: "Source Job", sortKey: "job_name", minWidth: 145, optional: true, defaultVisible: false },
   { key: "decisionMaker", label: "Decision Maker", minWidth: 160, optional: true },
   { key: "mobilePhone", label: "Mobile", minWidth: 140, optional: true },
   { key: "address", label: "Address", minWidth: 210, optional: true },
@@ -93,11 +93,12 @@ function CopyTextButton({ text, label = "COPY" }: { text: string; label?: string
       style={{
         border: `1px solid ${color.ink}`,
         background: copied ? color.green : color.sand,
-        color: color.ink,
+        color: copied ? color.onAccent : color.ink,
         fontFamily: font.mono,
         fontWeight: 700,
-        fontSize: 9.5,
-        padding: "2px 6px",
+        fontSize: 11,
+        minHeight: 24,
+        padding: "2px 7px",
         cursor: "pointer",
         flexShrink: 0,
       }}
@@ -108,25 +109,33 @@ function CopyTextButton({ text, label = "COPY" }: { text: string; label?: string
 }
 
 function ScoreBadge({ value }: { value: number }) {
-  const bg = value >= 70 ? color.green : value >= 40 ? color.yellow : color.sand;
+  const rounded = Math.round(value);
+  const tier = rounded >= 70 ? "High" : rounded >= 40 ? "Fair" : "Low";
+  const bg = rounded >= 70 ? color.green : rounded >= 40 ? color.yellow : color.sand;
+  const fg = rounded >= 40 ? color.onAccent : color.ink;
   return (
     <span
+      title={`Lead score ${rounded}/100 · ${tier} (≥70 High, 40–69 Fair, <40 Low)`}
+      aria-label={`Score ${rounded}, ${tier}`}
       style={{
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        minWidth: 42,
+        gap: 3,
+        minWidth: 38,
         height: 24,
-        padding: "0 8px",
+        padding: "0 6px",
         border: `2px solid ${color.ink}`,
         background: bg,
         fontFamily: font.mono,
         fontWeight: 700,
         fontSize: 12,
-        color: color.ink,
+        fontVariantNumeric: "tabular-nums",
+        color: fg,
+        whiteSpace: "nowrap",
       }}
     >
-      {Math.round(value)}
+      {rounded}
     </span>
   );
 }
@@ -134,7 +143,7 @@ function ScoreBadge({ value }: { value: number }) {
 function StatusPill({ status, suppressed }: { status: LeadStatus; suppressed: boolean }) {
   const bg =
     status === "claimed" ? color.blue : status === "closed" ? color.sand : color.white;
-  const fg = color.ink;
+  const fg = status === "claimed" ? color.onAccent : color.ink;
   const glyph = status === "claimed" ? "✓" : status === "closed" ? "✕" : "●";
   return (
     <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
@@ -142,15 +151,15 @@ function StatusPill({ status, suppressed }: { status: LeadStatus; suppressed: bo
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: 4,
-          height: 20,
-          padding: "0 7px",
+          gap: 3,
+          height: 22,
+          padding: "0 6px",
           border: `2px solid ${color.ink}`,
           background: bg,
           color: fg,
           fontFamily: font.body,
           fontWeight: 700,
-          fontSize: 9.5,
+          fontSize: 11,
           textTransform: "uppercase",
           whiteSpace: "nowrap",
         }}
@@ -162,14 +171,14 @@ function StatusPill({ status, suppressed }: { status: LeadStatus; suppressed: bo
           style={{
             display: "inline-flex",
             alignItems: "center",
-            height: 20,
-            padding: "0 6px",
+            height: 22,
+            padding: "0 5px",
             border: `2px solid ${color.ink}`,
             background: color.pink,
-            color: color.ink,
+            color: color.onAccent,
             fontFamily: font.body,
             fontWeight: 700,
-            fontSize: 9,
+            fontSize: 11,
             textTransform: "uppercase",
           }}
         >
@@ -190,7 +199,7 @@ function SentimentBadge({ label, score }: { label: string | null; score?: number
         : label === "Mixed"
           ? color.yellow
           : color.sand;
-  const fg = color.ink;
+  const fg = label === "Positive" || label === "Negative" || label === "Mixed" ? color.onAccent : color.ink;
   return (
     <span
       style={{
@@ -202,7 +211,7 @@ function SentimentBadge({ label, score }: { label: string | null; score?: number
         color: fg,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: 10,
+        fontSize: 11,
         textTransform: "uppercase",
         whiteSpace: "nowrap",
       }}
@@ -264,7 +273,7 @@ function ExpandedLeadPanel({
     margin: 0,
     fontFamily: font.body,
     fontWeight: 700,
-    fontSize: 9.5,
+    fontSize: 11,
     letterSpacing: "0.35px",
     textTransform: "uppercase",
     color: color.ink60,
@@ -272,6 +281,7 @@ function ExpandedLeadPanel({
 
   return (
     <div
+      className="neo-expand-enter"
       style={{
         background: color.bg,
         borderTop: `2px solid ${color.ink}`,
@@ -295,7 +305,7 @@ function ExpandedLeadPanel({
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {mobiles.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <span style={{ padding: "0 4px", border: `1.5px solid ${color.ink}`, background: color.yellow, fontFamily: font.mono, fontWeight: 700, fontSize: 8.5, flexShrink: 0 }}>
+                <span style={{ padding: "0 4px", border: `1.5px solid ${color.ink}`, background: color.yellow, color: color.onAccent, fontFamily: font.mono, fontWeight: 700, fontSize: 11, flexShrink: 0 }}>
                   MOB
                 </span>
                 <span style={{ fontFamily: font.mono, fontSize: 11.5, color: color.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -307,7 +317,7 @@ function ExpandedLeadPanel({
             )}
             {phones.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <span style={{ padding: "0 4px", border: `1.5px solid ${color.ink}`, background: color.sand, fontFamily: font.mono, fontWeight: 700, fontSize: 8.5, flexShrink: 0 }}>
+                <span style={{ padding: "0 4px", border: `1.5px solid ${color.ink}`, background: color.sand, color: color.ink, fontFamily: font.mono, fontWeight: 700, fontSize: 11, flexShrink: 0 }}>
                   TEL
                 </span>
                 <span style={{ fontFamily: font.mono, fontSize: 11.5, color: color.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -319,7 +329,7 @@ function ExpandedLeadPanel({
             )}
             {emails.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <span style={{ padding: "0 4px", border: `1.5px solid ${color.ink}`, background: color.green, fontFamily: font.mono, fontWeight: 700, fontSize: 8.5, flexShrink: 0 }}>
+                <span style={{ padding: "0 4px", border: `1.5px solid ${color.ink}`, background: color.green, color: color.onAccent, fontFamily: font.mono, fontWeight: 700, fontSize: 11, flexShrink: 0 }}>
                   EMAIL
                 </span>
                 <a
@@ -390,7 +400,7 @@ function ExpandedLeadPanel({
                 color: lead.status === st ? color.white : color.ink,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 9.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
               }}
@@ -421,7 +431,7 @@ function ExpandedLeadPanel({
                   color: cm.fg,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10,
+                  fontSize: 11,
                 }}
               >
                 {s.name}
@@ -463,7 +473,7 @@ function ExpandedLeadPanel({
                 background: color.white,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10,
+                fontSize: 11,
                 color: color.ink,
                 padding: "0 5px",
                 cursor: "pointer",
@@ -592,40 +602,45 @@ export default function LeadExpandableTable({
     switch (col.key) {
       case "name":
         return (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "nowrap", overflow: "hidden" }}>
-            <span
-              title={lead.name || undefined}
-              style={{
-                fontFamily: font.body,
-                fontWeight: 700,
-                fontSize: 13,
-                color: color.ink,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                minWidth: 0,
-              }}
-            >
-              {lead.name || "—"}
-            </span>
-            {lead.isUnclaimed && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0, whiteSpace: "normal" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 5, minWidth: 0 }}>
               <span
-                title="Unclaimed Google Business Profile"
+                title={lead.name || undefined}
                 style={{
-                  padding: "0 4px",
-                  border: `1.5px solid ${color.ink}`,
-                  background: color.yellow,
-                  fontFamily: font.mono,
+                  fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 8.5,
-                  flexShrink: 0,
+                  fontSize: 13.5,
+                  lineHeight: 1.25,
+                  color: color.ink,
+                  display: "-webkit-box",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: "vertical",
+                  overflow: "hidden",
+                  minWidth: 0,
                 }}
               >
-                UNC
+                {lead.name || "—"}
               </span>
-            )}
+              {lead.isUnclaimed && (
+                <span
+                  title="Unclaimed Google Business Profile"
+                  style={{
+                    padding: "0 4px",
+                    border: `1.5px solid ${color.ink}`,
+                    background: color.yellow,
+                    color: color.onAccent,
+                    fontFamily: font.mono,
+                    fontWeight: 700,
+                    fontSize: 11,
+                    flexShrink: 0,
+                  }}
+                >
+                  UNC
+                </span>
+              )}
+            </div>
             {lead.sets.length > 0 && (
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "nowrap", flexShrink: 0 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
                 {lead.sets.slice(0, 2).map((s) => {
                   const cm = setColorMeta(s.color);
                   return (
@@ -639,12 +654,12 @@ export default function LeadExpandableTable({
                         color: cm.fg,
                         fontFamily: font.body,
                         fontWeight: 700,
-                        fontSize: 9,
+                        fontSize: 11,
                         lineHeight: "16px",
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
-                        maxWidth: 88,
+                        maxWidth: 120,
                         flexShrink: 0,
                       }}
                     >
@@ -653,7 +668,7 @@ export default function LeadExpandableTable({
                   );
                 })}
                 {lead.sets.length > 2 && (
-                  <span style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60, flexShrink: 0 }}>
+                  <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, flexShrink: 0 }}>
                     +{lead.sets.length - 2}
                   </span>
                 )}
@@ -681,17 +696,17 @@ export default function LeadExpandableTable({
           <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
             <div style={{ display: "flex", gap: 4, flexWrap: "nowrap", alignItems: "center" }}>
               {hasEmail && (
-                <span title="Has email" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.green, fontFamily: font.mono, fontWeight: 700, fontSize: 9, flexShrink: 0 }}>
+                <span title="Has email" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.green, color: color.onAccent, fontFamily: font.mono, fontWeight: 700, fontSize: 11, flexShrink: 0 }}>
                   EMAIL
                 </span>
               )}
               {hasMobile && (
-                <span title="Has mobile phone" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.yellow, fontFamily: font.mono, fontWeight: 700, fontSize: 9, flexShrink: 0 }}>
+                <span title="Has mobile phone" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.yellow, color: color.onAccent, fontFamily: font.mono, fontWeight: 700, fontSize: 11, flexShrink: 0 }}>
                   MOB
                 </span>
               )}
               {hasPhone && (
-                <span title="Has phone" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.sand, fontFamily: font.mono, fontWeight: 700, fontSize: 9, flexShrink: 0 }}>
+                <span title="Has phone" style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.sand, color: color.ink, fontFamily: font.mono, fontWeight: 700, fontSize: 11, flexShrink: 0 }}>
                   TEL
                 </span>
               )}
@@ -702,7 +717,7 @@ export default function LeadExpandableTable({
                   rel="noreferrer noopener"
                   title={lead.website!}
                   onClick={(e) => e.stopPropagation()}
-                  style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.white, color: textColor.blue, fontFamily: font.mono, fontWeight: 700, fontSize: 9, textDecoration: "none", flexShrink: 0 }}
+                  style={{ padding: "1px 4px", border: `1.5px solid ${color.ink}`, background: color.white, color: textColor.blue, fontFamily: font.mono, fontWeight: 700, fontSize: 11, textDecoration: "none", flexShrink: 0 }}
                 >
                   WEB
                 </a>
@@ -747,7 +762,7 @@ export default function LeadExpandableTable({
               border: `1.5px solid ${color.ink}`,
               background: color.sand,
               fontFamily: font.body,
-              fontSize: 10.5,
+              fontSize: 11,
               color: color.ink,
             }}
           >
@@ -826,6 +841,9 @@ export default function LeadExpandableTable({
               ? "0 matching leads"
               : `Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${total.toLocaleString()} leads`}
           {!loading && expandedIds.size > 0 && ` · ${expandedIds.size} expanded`}
+          <span style={{ marginLeft: 10, fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
+            Score: ≥70 High · 40–69 Fair · &lt;40 Low
+          </span>
         </p>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -838,14 +856,14 @@ export default function LeadExpandableTable({
                 else onSelectAllFiltered();
               }}
               style={{
-                height: 30,
+                height: 32,
                 padding: "0 10px",
                 border: `2px solid ${color.ink}`,
                 background: allFilteredSelected ? color.ink : color.yellow,
-                color: allFilteredSelected ? color.white : color.ink,
+                color: allFilteredSelected ? color.white : color.onAccent,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: selectingAll ? "wait" : "pointer",
                 whiteSpace: "nowrap",
@@ -874,7 +892,7 @@ export default function LeadExpandableTable({
                 background: color.white,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
                 color: color.ink,
@@ -894,7 +912,7 @@ export default function LeadExpandableTable({
                 background: color.white,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
                 color: color.ink,
@@ -971,7 +989,9 @@ export default function LeadExpandableTable({
                   <th
                     scope="col"
                     style={{
-                      width: 68,
+                      width: 44,
+                      minWidth: 44,
+                      boxSizing: "border-box",
                       padding: "10px 8px 10px 12px",
                       position: "sticky",
                       left: 0,
@@ -995,7 +1015,7 @@ export default function LeadExpandableTable({
                           minWidth: col.minWidth,
                           fontFamily: font.body,
                           fontWeight: 700,
-                          fontSize: "10.5px",
+                          fontSize: 11,
                           letterSpacing: "0.35px",
                           textTransform: "uppercase",
                           color: color.ink,
@@ -1005,9 +1025,8 @@ export default function LeadExpandableTable({
                           ...(col.key === "name"
                             ? {
                                 position: "sticky",
-                                left: 68,
+                                left: 44,
                                 background: color.sand,
-                                borderRight: `2px solid ${color.ink}`,
                                 zIndex: 5,
                               }
                             : {}),
@@ -1079,7 +1098,10 @@ export default function LeadExpandableTable({
                       >
                         <td
                           style={{
-                            padding: "10px 6px 10px 12px",
+                            width: 44,
+                            minWidth: 44,
+                            boxSizing: "border-box",
+                            padding: "10px 8px 10px 12px",
                             position: "sticky",
                             left: 0,
                             background: rowBg,
@@ -1087,36 +1109,14 @@ export default function LeadExpandableTable({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                            <span onClick={(e) => { e.stopPropagation(); onToggleSelect(lead.id); }}>
-                              <NeoCheckbox checked={isSelected} />
-                            </span>
-                            <button
-                              type="button"
-                              aria-expanded={isExpanded}
-                              aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${lead.name || "lead"}`}
-                              title={isExpanded ? "Collapse row" : "Expand row"}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleExpand(lead.id);
-                              }}
-                              style={{
-                                width: 20,
-                                height: 20,
-                                display: "grid",
-                                placeItems: "center",
-                                border: `1.5px solid ${color.rule}`,
-                                background: isExpanded ? color.yellow : "transparent",
-                                color: color.ink,
-                                cursor: "pointer",
-                                padding: 0,
-                                fontSize: 10,
-                                lineHeight: 1,
-                              }}
-                            >
-                              {isExpanded ? "▾" : "▸"}
-                            </button>
-                          </div>
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleSelect(lead.id);
+                            }}
+                          >
+                            <NeoCheckbox checked={isSelected} />
+                          </span>
                         </td>
                         {activeColumns.map((col) => (
                           <td
@@ -1130,9 +1130,8 @@ export default function LeadExpandableTable({
                               ...(col.key === "name"
                                 ? {
                                     position: "sticky",
-                                    left: 68,
+                                    left: 44,
                                     background: rowBg,
-                                    borderRight: `2px solid ${color.ink}`,
                                     zIndex: 2,
                                   }
                                 : {}),
@@ -1224,7 +1223,7 @@ export default function LeadExpandableTable({
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <StatusPill status={lead.status} suppressed={lead.suppressed} />
-                      <span style={{ fontFamily: font.body, fontSize: 10.5, fontWeight: 700, color: color.ink60 }}>
+                      <span style={{ fontFamily: font.body, fontSize: 11, fontWeight: 700, color: color.ink60 }}>
                         {isExpanded ? "Tap to collapse" : "Tap for preview"}
                       </span>
                     </div>

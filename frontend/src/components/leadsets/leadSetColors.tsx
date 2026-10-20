@@ -87,6 +87,7 @@ export function NeoModal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        className="neo-modal-enter-centered"
         style={{
           position: "fixed",
           top: "50%",

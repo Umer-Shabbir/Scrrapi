@@ -252,7 +252,7 @@ export function ImportFromJobsModal({
                     <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {job.name || `Job #${job.id.slice(0, 8)}`}
                     </p>
-                    <p style={{ margin: "2px 0 0", fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                    <p style={{ margin: "2px 0 0", fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                       {job.source.toUpperCase()} · {new Date(job.createdAt).toLocaleDateString()} · {job.status}
                     </p>
                   </div>
@@ -735,11 +735,11 @@ export function AddToSetModal({
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <span style={{ width: 12, height: 12, background: cm.bg, border: `2px solid ${color.ink}` }} />
-                  <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink }}>
+                  <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: selected ? color.onAccent : color.ink }}>
                     {s.name}
                   </span>
                 </div>
-                <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>
+                <span style={{ fontFamily: font.mono, fontSize: 11, color: selected ? color.onAccent : color.ink }}>
                   {s.leadsCount.toLocaleString()}
                 </span>
               </div>
@@ -942,7 +942,7 @@ export function ExportLeadsModal({
                 fontFamily: font.mono,
                 fontWeight: 700,
                 fontSize: 12,
-                color: color.ink,
+                color: format === fmt ? color.onAccent : color.ink,
                 textTransform: "uppercase",
                 cursor: "pointer",
               }}
