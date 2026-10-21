@@ -11,11 +11,14 @@ import CleaningServicesIcon from "@mui/icons-material/CleaningServices";
 import CloudSyncIcon from "@mui/icons-material/CloudSync";
 import EditNoteIcon from "@mui/icons-material/EditNote";
 import EventRepeatIcon from "@mui/icons-material/EventRepeat";
+import FacebookIcon from "@mui/icons-material/Facebook";
 import FilterAltIcon from "@mui/icons-material/FilterAlt";
 import FlagIcon from "@mui/icons-material/Flag";
 import ForumIcon from "@mui/icons-material/Forum";
+import InstagramIcon from "@mui/icons-material/Instagram";
 import LanguageIcon from "@mui/icons-material/Language";
 import LayersIcon from "@mui/icons-material/Layers";
+import LinkedInIcon from "@mui/icons-material/LinkedIn";
 import MailIcon from "@mui/icons-material/Mail";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
 import MemoryIcon from "@mui/icons-material/Memory";
@@ -124,6 +127,10 @@ export const NODE_META: Record<AutomationNodeType, NodeVisualMeta> = {
   move_to_lead_set: { title: "MOVE TO SET", headerBg: color.yellow, headerText: color.onAccent, Icon: LayersIcon },
   push_crm: { title: "PUSH TO CRM", headerBg: color.blue, headerText: color.onAccent, Icon: CloudSyncIcon },
   sheets_append: { title: "SHEETS / AIRTABLE", headerBg: "#6ee7b7", headerText: color.onAccent, Icon: TableChartIcon },
+  // Authenticated Social Scrapers (top-tier leads)
+  facebook_scraper: { title: "FACEBOOK SCRAPER", headerBg: "#bfdbfe", headerText: color.onAccent, Icon: FacebookIcon },
+  instagram_scraper: { title: "INSTAGRAM SCRAPER", headerBg: "#fbcfe8", headerText: color.onAccent, Icon: InstagramIcon },
+  linkedin_scraper: { title: "LINKEDIN SCRAPER", headerBg: "#93c5fd", headerText: color.onAccent, Icon: LinkedInIcon },
 };
 
 export interface RenderNodeData extends AutomationNodeData {
@@ -147,6 +154,9 @@ export const DEFAULT_BATCH_BY_TYPE: Record<
   sheets_append: { batchSize: 10, batchDelayAmount: 5, batchDelayUnit: "seconds" },
   lead_score_op: { batchSize: 25, batchDelayAmount: 0, batchDelayUnit: "seconds" },
   deep_crawl: { batchSize: 3, batchDelayAmount: 15, batchDelayUnit: "seconds" },
+  facebook_scraper: { batchSize: 1, batchDelayAmount: 90, batchDelayUnit: "seconds" },
+  instagram_scraper: { batchSize: 1, batchDelayAmount: 90, batchDelayUnit: "seconds" },
+  linkedin_scraper: { batchSize: 1, batchDelayAmount: 90, batchDelayUnit: "seconds" },
   find_website: { batchSize: 5, batchDelayAmount: 10, batchDelayUnit: "seconds" },
   registry_lookup: { batchSize: 5, batchDelayAmount: 10, batchDelayUnit: "seconds" },
   xray_lookup: { batchSize: 5, batchDelayAmount: 10, batchDelayUnit: "seconds" },
@@ -272,6 +282,21 @@ function summarize(type: AutomationNodeType, data: RenderNodeData): string {
   if (type === "deep_crawl") {
     const pages = Math.max(1, Math.min(50, Math.round(Number(data.maxPages ?? 10) || 10)));
     return `${data.overwrite ? "Overwrite" : "Merge"} · up to ${pages} pages`;
+  }
+  if (type === "facebook_scraper" || type === "instagram_scraper" || type === "linkedin_scraper") {
+    const ids = Array.isArray(data.socialAccountIds)
+      ? data.socialAccountIds
+      : data.accountId
+        ? [data.accountId]
+        : [];
+    const poolText =
+      ids.length > 1
+        ? `Pool: ${ids.length} accounts`
+        : ids.length === 1
+          ? data._accountLabel || "1 account selected"
+          : "No account selected";
+    const skipDays = Number(data.skipIfScrapedWithinDays ?? 30);
+    return `${poolText}\n${skipDays > 0 ? `Skip <${skipDays}d` : "Always scrape"}`;
   }
   if (type === "registry_lookup") {
     const mode = String(data.registry || "auto");
@@ -444,12 +469,12 @@ function NodeShell({
           gap: 6,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.35px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 11, letterSpacing: "0.35px" }}>
           <Icon sx={{ fontSize: 15 }} />
           {meta.title}
         </div>
         {count > 0 && (
-          <span style={{ background: color.ink, color: color.white, padding: "1px 6px", fontSize: 10, fontFamily: font.mono, fontWeight: 700 }}>
+          <span style={{ background: color.ink, color: color.white, padding: "1px 6px", fontSize: 11, fontFamily: font.mono, fontWeight: 700 }}>
             {count}
           </span>
         )}
@@ -459,7 +484,7 @@ function NodeShell({
         <div style={{ fontWeight: 700, fontSize: 13, color: color.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {data.label || meta.title}
         </div>
-        <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60, whiteSpace: "pre-line", lineHeight: 1.35, wordBreak: "break-word" }}>
+        <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, whiteSpace: "pre-line", lineHeight: 1.35, wordBreak: "break-word" }}>
           {summarize(nodeType, data)}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
@@ -474,7 +499,7 @@ function NodeShell({
                     color: color.ink,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -489,7 +514,7 @@ function NodeShell({
                     color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -507,7 +532,7 @@ function NodeShell({
                   color: color.ink,
                   padding: "1px 5px",
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: 700,
                 }}
               >
@@ -521,7 +546,7 @@ function NodeShell({
                     color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -539,7 +564,7 @@ function NodeShell({
                   color: color.ink,
                   padding: "1px 5px",
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: 700,
                 }}
               >
@@ -553,7 +578,7 @@ function NodeShell({
                     color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -568,7 +593,7 @@ function NodeShell({
                     color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -583,7 +608,7 @@ function NodeShell({
                     color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -598,7 +623,7 @@ function NodeShell({
                     color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -611,10 +636,10 @@ function NodeShell({
                   style={{
                     border: `1.5px solid ${color.ink}`,
                     background: color.yellow,
-                    color: color.ink,
+                    color: color.onAccent,
                     padding: "1px 5px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                   }}
                 >
@@ -625,12 +650,12 @@ function NodeShell({
             </>
           )}
         </div>
-        {hasError && <div style={{ fontSize: 10, fontWeight: 700, color: textColor.pink }}>⚠ NEEDS CONFIG</div>}
+        {hasError && <div style={{ fontSize: 11, fontWeight: 700, color: textColor.pink }}>⚠ NEEDS CONFIG</div>}
       </div>
 
       {meta.branches ? (
         <>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 14px 8px", fontFamily: font.mono, fontSize: 9.5, fontWeight: 700 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 14px 8px", fontFamily: font.mono, fontSize: 11, fontWeight: 700 }}>
             <span style={{ color: color.ink }}>{meta.branches[0].label}</span>
             <span style={{ color: color.ink }}>{meta.branches[1].label}</span>
           </div>

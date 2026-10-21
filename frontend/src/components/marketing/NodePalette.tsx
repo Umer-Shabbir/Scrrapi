@@ -29,6 +29,9 @@ const PALETTE: PaletteItem[] = [
   { type: "clean_data", label: "Clean Lead Data", desc: "Name, city, web, phone, email", group: "ENRICH" },
   { type: "find_website", label: "Find Website", desc: "Verify or search URL", group: "ENRICH" },
   { type: "deep_crawl", label: "Deep Site Crawl", desc: "Emails, mobiles, owner", group: "ENRICH" },
+  { type: "facebook_scraper", label: "Facebook Scraper", desc: "Logged-in FB page info", group: "ENRICH" },
+  { type: "instagram_scraper", label: "Instagram Scraper", desc: "Logged-in IG profile info", group: "ENRICH" },
+  { type: "linkedin_scraper", label: "LinkedIn Scraper", desc: "Logged-in LI profile/co", group: "ENRICH" },
   { type: "check_generic_email", label: "Check Generic Email", desc: "info@ vs personal", group: "ENRICH" },
   { type: "registry_lookup", label: "Registry Lookup", desc: "10 free official registries", group: "ENRICH" },
   { type: "xray_lookup", label: "X-Ray LinkedIn", desc: "Search API owner lookup", group: "ENRICH" },
@@ -79,7 +82,7 @@ export default function NodePalette({
     >
       <div>
         <div style={{ fontFamily: font.head, fontSize: 13, color: color.ink }}>NODES ({PALETTE.length})</div>
-        <div style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60, marginTop: 2 }}>
+        <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, marginTop: 2 }}>
           Click to inspect · Double-click to add
         </div>
         <input
@@ -108,7 +111,7 @@ export default function NodePalette({
         if (!items.length) return null;
         return (
           <div key={grp} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", color: color.ink60 }}>
+            <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", color: color.ink60 }}>
               {grp}
             </div>
             {items.map((item) => {
@@ -129,6 +132,7 @@ export default function NodePalette({
                   style={{
                     border: `2.5px solid ${color.ink}`,
                     background: isSelected ? color.yellow : color.white,
+                    color: isSelected ? color.onAccent : color.ink,
                     boxShadow: `3px 3px 0px ${color.ink}`,
                     padding: "7px 8px",
                     cursor: "pointer",
@@ -156,7 +160,7 @@ export default function NodePalette({
                     <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: color.ink }}>
                       {item.label}
                     </div>
-                    <div style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60 }}>
+                    <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                       {item.desc}
                     </div>
                   </div>

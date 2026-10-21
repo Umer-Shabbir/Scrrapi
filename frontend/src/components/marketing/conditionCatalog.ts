@@ -89,6 +89,8 @@ export const CONDITION_RULE_META: Record<ConditionRuleType, ConditionRuleMeta> =
   parent_enriched: { key: "parent_enriched", label: "Previous Step Succeeded / Found Data" },
   parent_skipped: { key: "parent_skipped", label: "Previous Step Skipped / No Match" },
   parent_failed: { key: "parent_failed", label: "Previous Step Failed" },
+  social_needs_reauth: { key: "social_needs_reauth", label: "Social Account Needs Re-login" },
+  social_rate_limited: { key: "social_rate_limited", label: "Social Account Rate Limited" },
   // Specialized enrichment outcomes
   email_is_generic: { key: "email_is_generic", label: "Email is Missing or Generic (info@, sales@)" },
   email_is_personal: { key: "email_is_personal", label: "Email is Direct Personal Address" },
@@ -299,6 +301,33 @@ export const RULES_BY_PARENT_TYPE: Record<AutomationNodeType, ConditionRuleType[
   ai_icebreaker: ["parent_enriched", "parent_skipped", "has_field", "field_contains"],
   ai_qualifier: ["ai_qualified", "ai_disqualified", "tag_contains", "field_contains"],
   push_crm: ["parent_enriched", "parent_skipped", "parent_failed", "tag_contains"],
+  facebook_scraper: [
+    "parent_enriched",
+    "parent_skipped",
+    "parent_failed",
+    "social_needs_reauth",
+    "social_rate_limited",
+    "has_field",
+    "field_empty",
+  ],
+  instagram_scraper: [
+    "parent_enriched",
+    "parent_skipped",
+    "parent_failed",
+    "social_needs_reauth",
+    "social_rate_limited",
+    "has_field",
+    "field_empty",
+  ],
+  linkedin_scraper: [
+    "parent_enriched",
+    "parent_skipped",
+    "parent_failed",
+    "social_needs_reauth",
+    "social_rate_limited",
+    "has_field",
+    "field_empty",
+  ],
 };
 
 export const DEFAULT_FIELD_BY_PARENT: Partial<Record<AutomationNodeType, string>> = {
