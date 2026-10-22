@@ -22,6 +22,15 @@ const PLATFORM_BG: Record<FollowUpTaskPlatform, string> = {
   other: color.sand,
 };
 
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export default function TasksListView({ automationId }: { automationId?: string }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState<FollowUpTaskStatus | "">("open");
@@ -97,8 +106,10 @@ export default function TasksListView({ automationId }: { automationId?: string 
               type="button"
               onClick={() => setStatus(st)}
               style={{
+                minHeight: 32,
                 border: `2.5px solid ${color.ink}`,
                 background: status === st ? color.yellow : color.white,
+                color: status === st ? color.onAccent : color.ink,
                 padding: "5px 10px",
                 fontFamily: font.body,
                 fontWeight: 700,
@@ -204,7 +215,7 @@ export default function TasksListView({ automationId }: { automationId?: string 
                       color: color.onAccent,
                       padding: "1px 7px",
                       fontFamily: font.mono,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: 700,
                       textTransform: "uppercase",
                     }}
@@ -221,18 +232,18 @@ export default function TasksListView({ automationId }: { automationId?: string 
                     </span>
                   )}
                   {!automationId && t.automationName && (
-                    <span style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                    <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                       · {t.automationName}
                     </span>
                   )}
                 </div>
 
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {t.targetUrl && (
+                  {t.targetUrl && isSafeHttpUrl(t.targetUrl) && (
                     <a
                       href={t.targetUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       style={{
                         border: `2px solid ${color.ink}`,
                         background: color.blue,
@@ -324,7 +335,7 @@ export default function TasksListView({ automationId }: { automationId?: string 
               )}
 
               {(t.notes || t.dueAt || t.apiError) && (
-                <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, display: "flex", gap: 12, flexWrap: "wrap" }}>
                   {t.dueAt && <span>Due: {t.dueAt.slice(0, 10)}</span>}
                   {t.notes && <span>Note: {t.notes}</span>}
                   {t.apiError && <span style={{ color: textColor.pink }}>API error: {t.apiError}</span>}

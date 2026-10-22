@@ -110,6 +110,7 @@ export default function MessagingSettingsSection() {
           style={{
             border: `3px solid ${color.ink}`,
             background: msg.kind === "ok" ? color.green : color.pink,
+            color: color.onAccent,
             padding: "8px 12px",
             fontFamily: font.body,
             fontWeight: 700,
@@ -121,8 +122,9 @@ export default function MessagingSettingsSection() {
           <span>{msg.text}</span>
           <button
             type="button"
+            aria-label="Dismiss notification"
             onClick={() => setMsg(null)}
-            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700 }}
+            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.onAccent, minWidth: 28, minHeight: 28, display: "grid", placeItems: "center" }}
           >
             ✕
           </button>
@@ -169,7 +171,7 @@ export default function MessagingSettingsSection() {
                 <div key={f.key} style={f.multiline ? { gridColumn: "1 / -1" } : undefined}>
                   <label style={labelStyle}>
                     <span>{f.label}</span>
-                    <span style={{ fontFamily: font.mono, fontSize: 10, color: st?.configured ? textColor.green : color.ink60 }}>
+                    <span style={{ fontFamily: font.mono, fontSize: 11, color: st?.configured ? textColor.green : color.ink60 }}>
                       {st?.configured ? `SET (${f.isSecret ? st.masked : "saved"})` : "NOT SET"}
                     </span>
                   </label>

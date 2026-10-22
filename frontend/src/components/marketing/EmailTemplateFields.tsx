@@ -131,15 +131,16 @@ export default function EmailTemplateFields({
               display: "inline-flex",
               alignItems: "center",
               gap: 4,
+              minHeight: 32,
               border: `2px solid ${color.ink}`,
               background: color.yellow,
-              padding: "2px 8px",
+              padding: "4px 10px",
               fontFamily: font.body,
               fontWeight: 700,
-              fontSize: 10.5,
+              fontSize: 11,
               textTransform: "uppercase",
               cursor: "pointer",
-              color: color.ink,
+              color: color.onAccent,
             }}
           >
             <VisibilityIcon sx={{ fontSize: 13 }} />
@@ -168,13 +169,14 @@ export default function EmailTemplateFields({
                 setLastTarget("bodyText");
               }}
               style={{
+                minHeight: 32,
                 border: `2px solid ${color.ink}`,
                 background: bodyTab === "text" ? color.blue : color.white,
-                color: bodyTab === "text" ? color.white : color.ink,
-                padding: "3px 10px",
+                color: bodyTab === "text" ? color.onAccent : color.ink,
+                padding: "4px 10px",
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
               }}
@@ -188,13 +190,14 @@ export default function EmailTemplateFields({
                 setLastTarget("bodyHtml");
               }}
               style={{
+                minHeight: 32,
                 border: `2px solid ${color.ink}`,
                 background: bodyTab === "html" ? color.purple : color.white,
-                color: color.ink,
-                padding: "3px 10px",
+                color: bodyTab === "html" ? color.onAccent : color.ink,
+                padding: "4px 10px",
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
               }}
@@ -202,7 +205,7 @@ export default function EmailTemplateFields({
               Optional HTML
             </button>
           </div>
-          <span style={{ fontFamily: font.mono, fontSize: 10, color: color.ink60 }}>
+          <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
             {"{{token|fallback}} · {Hi|Hey}"}
           </span>
         </div>
@@ -261,7 +264,7 @@ export default function EmailTemplateFields({
             style={{
               fontFamily: font.body,
               fontWeight: 700,
-              fontSize: 10,
+              fontSize: 11,
               textTransform: "uppercase",
               color: color.ink60,
               marginRight: 4,
@@ -275,13 +278,14 @@ export default function EmailTemplateFields({
               type="button"
               onClick={() => setSelectedGroup(grp)}
               style={{
+                minHeight: 28,
                 border: `1.5px solid ${color.ink}`,
                 background: selectedGroup === grp ? color.ink : color.white,
                 color: selectedGroup === grp ? color.white : color.ink,
-                padding: "1px 6px",
+                padding: "2px 8px",
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 9.5,
+                fontSize: 11,
                 textTransform: "uppercase",
                 cursor: "pointer",
               }}
@@ -299,12 +303,13 @@ export default function EmailTemplateFields({
               title={`${tok.label} — e.g. ${tok.example}`}
               onClick={() => insertToken(tok.token)}
               style={{
+                minHeight: 28,
                 border: `2px solid ${color.ink}`,
                 background: color.white,
                 color: color.ink,
-                padding: "2px 7px",
+                padding: "3px 8px",
                 fontFamily: font.mono,
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: 600,
                 cursor: "pointer",
               }}

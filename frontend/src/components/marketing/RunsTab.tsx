@@ -94,10 +94,10 @@ export default function RunsTab({ automation }: { automation: Automation }) {
           const isAccent = item.bg !== color.white && item.bg !== color.sand;
           return (
             <div key={item.k} style={{ border: `3px solid ${color.ink}`, background: item.bg, padding: "8px 12px" }}>
-              <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, textTransform: "uppercase", color: isAccent ? color.ink : color.ink60 }}>
+              <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, textTransform: "uppercase", color: isAccent ? color.onAccent : color.ink60 }}>
                 {item.k}
               </div>
-              <div style={{ fontFamily: font.head, fontSize: 22, color: color.ink }}>
+              <div style={{ fontFamily: font.head, fontSize: 22, color: isAccent ? color.onAccent : color.ink, fontVariantNumeric: "tabular-nums" }}>
                 {item.v}
               </div>
             </div>
@@ -150,7 +150,7 @@ export default function RunsTab({ automation }: { automation: Automation }) {
           <thead>
             <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, textAlign: "left" }}>
               {["Lead", "Email", "Status", "Current Step", "Queue", "Next Action", "Attempts", "Error", "Actions"].map((h) => (
-                <th key={h} scope="col" style={{ padding: "8px 10px", fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                <th key={h} scope="col" style={{ padding: "8px 10px", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   {h}
                 </th>
               ))}
@@ -183,7 +183,7 @@ export default function RunsTab({ automation }: { automation: Automation }) {
                         background: ENR_FILL[enr.status] ?? color.sand,
                         color: enr.status === "active" ? color.white : color.ink,
                         padding: "1px 6px",
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: 700,
                         textTransform: "uppercase",
                       }}
@@ -192,7 +192,7 @@ export default function RunsTab({ automation }: { automation: Automation }) {
                     </span>
                   </td>
                   <td style={{ padding: "8px 10px", fontFamily: font.mono, fontSize: 11 }}>{nodeLabel(enr.currentNodeId)}</td>
-                  <td style={{ padding: "8px 10px", fontFamily: font.mono, fontSize: 10.5 }}>
+                  <td style={{ padding: "8px 10px", fontFamily: font.mono, fontSize: 11 }}>
                     {enr.queueState ? (
                       <span
                         style={{
@@ -236,8 +236,9 @@ export default function RunsTab({ automation }: { automation: Automation }) {
                         <button
                           type="button"
                           title="Stop lead"
+                          aria-label="Stop lead"
                           onClick={() => actionMut.mutate({ id: enr.id, action: "stop" })}
-                          style={{ border: `2px solid ${color.ink}`, background: color.pink, padding: "2px 6px", cursor: "pointer" }}
+                          style={{ border: `2px solid ${color.ink}`, background: color.pink, color: color.onAccent, minWidth: 28, minHeight: 28, padding: "2px 6px", cursor: "pointer", display: "grid", placeItems: "center" }}
                         >
                           <StopIcon sx={{ fontSize: 13 }} />
                         </button>
@@ -246,8 +247,9 @@ export default function RunsTab({ automation }: { automation: Automation }) {
                         <button
                           type="button"
                           title="Retry lead"
+                          aria-label="Retry lead"
                           onClick={() => actionMut.mutate({ id: enr.id, action: "retry" })}
-                          style={{ border: `2px solid ${color.ink}`, background: color.yellow, padding: "2px 6px", cursor: "pointer" }}
+                          style={{ border: `2px solid ${color.ink}`, background: color.yellow, color: color.onAccent, minWidth: 28, minHeight: 28, padding: "2px 6px", cursor: "pointer", display: "grid", placeItems: "center" }}
                         >
                           <ReplayIcon sx={{ fontSize: 13 }} />
                         </button>
@@ -307,7 +309,7 @@ export default function RunsTab({ automation }: { automation: Automation }) {
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {(timeline?.steps ?? []).map((s) => (
                   <div key={s.id} style={{ border: `2px solid ${color.ink}`, background: color.white, padding: 8 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                       <span><strong>{s.outcome.toUpperCase()}</strong> ({s.nodeType})</span>
                       <span>{new Date(s.createdAt + "Z").toLocaleString()}</span>
                     </div>
@@ -337,7 +339,7 @@ export default function RunsTab({ automation }: { automation: Automation }) {
                         padding: 10,
                       }}
                     >
-                      <div style={{ fontFamily: font.mono, fontSize: 10.5, fontWeight: 700 }}>
+                      <div style={{ fontFamily: font.mono, fontSize: 11, fontWeight: 700 }}>
                         {m.direction.toUpperCase()} · {m.status.toUpperCase()} · {new Date(m.sentAt + "Z").toLocaleString()}
                       </div>
                       <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, marginTop: 4 }}>

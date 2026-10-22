@@ -174,6 +174,8 @@ export default function SettingsTab({
                       style={{
                         border: `2px solid ${color.ink}`,
                         background: active ? color.yellow : color.white,
+                        color: active ? color.onAccent : color.ink,
+                        minHeight: 32,
                         padding: "4px 10px",
                         fontFamily: font.body,
                         fontWeight: 700,
@@ -222,7 +224,7 @@ export default function SettingsTab({
             Skip globally suppressed domains/emails and leads marked suppressed
           </label>
           <div style={{ borderTop: `2px solid ${color.rule}`, paddingTop: 10, marginTop: 4, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
+            <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
               Email Outreach Nodes Only
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: font.body, fontSize: 13, cursor: "pointer" }}>
