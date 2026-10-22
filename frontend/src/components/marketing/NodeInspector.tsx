@@ -20,6 +20,7 @@ import type {
   LeadSet,
   NodeRuntimeTelemetry,
   SampleLeadsResponse,
+  SocialAccount,
 } from "../../types";
 import { color, font, textColor } from "../../theme/neobrutalist";
 import InlineWarning from "../neo/InlineWarning";
@@ -37,6 +38,7 @@ import {
   SheetsAppendInspector,
   SocialDmInspector,
 } from "./NewNodeInspectors";
+import SocialScraperInspector from "./SocialScraperInspector";
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
@@ -53,7 +55,7 @@ const labelStyle: React.CSSProperties = {
   display: "block",
   fontFamily: font.body,
   fontWeight: 700,
-  fontSize: 10.5,
+  fontSize: 11,
   letterSpacing: "0.4px",
   textTransform: "uppercase",
   color: color.ink,
@@ -96,6 +98,7 @@ interface NodeInspectorProps {
   incomingEdges?: NodeEdgeRef[];
   outgoingEdges?: NodeEdgeRef[];
   accounts: EmailAccount[];
+  socialAccounts?: SocialAccount[];
   templates: EmailTemplate[];
   leadSets: LeadSet[];
   leadSetId: string | null;
@@ -199,7 +202,7 @@ function WebhookInspector({
           placeholder="https://hooks.slack.com/services/..."
           style={{ ...inputStyle, fontFamily: font.mono }}
         />
-        <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+        <div style={{ marginTop: 4, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
           Public http/https hosts only; private/loopback IPs and redirects are blocked.
         </div>
       </div>
@@ -257,11 +260,11 @@ function WebhookInspector({
         />
         {bodyError && <InlineWarning>{bodyError}</InlineWarning>}
         {!bodyError && bodyPlainTextNote && (
-          <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+          <div style={{ marginTop: 4, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
             Non-JSON body will be sent as <code>{'{"text": "..."}'}</code>.
           </div>
         )}
-        <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+        <div style={{ marginTop: 4, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
           Valid JSON templates render <code>{"{{tokens}}"}</code> inside string values so quotes/newlines never break JSON.
         </div>
       </div>
@@ -280,7 +283,7 @@ function WebhookInspector({
             Ignored unsupported field(s): {unsupportedKeys.join(", ")}.
           </InlineWarning>
         )}
-        <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+        <div style={{ marginTop: 4, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
           Supports dotted paths (e.g. <code>data.email</code>). Allowed: email, phone, mobile_phone,
           website, decision_maker, linkedin, tech_stack, pain_points, tags.
         </div>
@@ -427,6 +430,7 @@ export default function NodeInspector({
   incomingEdges = [],
   outgoingEdges = [],
   accounts,
+  socialAccounts = [],
   templates,
   leadSets,
   leadSetId,
@@ -553,7 +557,7 @@ export default function NodeInspector({
                 padding: "1px 5px",
                 fontFamily: font.mono,
                 fontWeight: 700,
-                fontSize: 9.5,
+                fontSize: 11,
                 textTransform: "uppercase",
               }}
             >
@@ -609,10 +613,10 @@ export default function NodeInspector({
                 style={{
                   border: `1.5px solid ${color.ink}`,
                   background: runtime.paused ? color.pink : color.green,
-                  color: color.ink,
+                  color: color.onAccent,
                   padding: "1px 5px",
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: 700,
                   textTransform: "uppercase",
                 }}
@@ -620,7 +624,7 @@ export default function NodeInspector({
                 {runtime.paused ? "paused" : "ready"}
               </span>
             </div>
-            <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink }}>
+            <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink }}>
               Waiting in pool: <strong>{runtime.inboxCount}</strong>
             </div>
             <div style={{ fontFamily: font.body, fontSize: 11, color: color.ink60, lineHeight: 1.35 }}>
@@ -634,10 +638,10 @@ export default function NodeInspector({
                 style={{
                   border: `2px solid ${color.ink}`,
                   background: runtime.paused ? color.green : color.pink,
-                  color: color.ink,
+                  color: color.onAccent,
                   padding: "3px 7px",
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: 700,
                   cursor: "pointer",
                 }}
@@ -650,10 +654,10 @@ export default function NodeInspector({
                 style={{
                   border: `2px solid ${color.ink}`,
                   background: showQueueDetail ? color.blue : color.sand,
-                  color: showQueueDetail ? color.white : color.ink,
+                  color: showQueueDetail ? color.onAccent : color.ink,
                   padding: "3px 7px",
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: 700,
                   cursor: "pointer",
                 }}
@@ -668,7 +672,7 @@ export default function NodeInspector({
                   background: color.bg,
                   padding: 6,
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   maxHeight: 160,
                   overflowY: "auto",
                   display: "flex",
@@ -726,7 +730,7 @@ export default function NodeInspector({
                   color: color.ink,
                   padding: "1px 5px",
                   fontFamily: font.mono,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: 700,
                   textTransform: "uppercase",
                 }}
@@ -741,7 +745,7 @@ export default function NodeInspector({
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "0.9fr 0.9fr 1fr", gap: 6 }}>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>Batch Size</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>Batch Size</label>
               <input
                 type="number"
                 min={1}
@@ -756,7 +760,7 @@ export default function NodeInspector({
               />
             </div>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>Delay After</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>Delay After</label>
               <input
                 type="number"
                 min={0}
@@ -767,7 +771,7 @@ export default function NodeInspector({
               />
             </div>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>Unit</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>Unit</label>
               <select
                 value={String(data.batchDelayUnit ?? nodeDefaults.batchDelayUnit)}
                 onChange={(e) => patch({ batchDelayUnit: e.target.value as BatchDelayUnit })}
@@ -783,7 +787,7 @@ export default function NodeInspector({
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>Jitter Min (s)</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>Jitter Min (s)</label>
               <input
                 type="number"
                 min={0}
@@ -794,7 +798,7 @@ export default function NodeInspector({
               />
             </div>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>Jitter Max (s)</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>Jitter Max (s)</label>
               <input
                 type="number"
                 min={0}
@@ -808,7 +812,7 @@ export default function NodeInspector({
 
           <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: 6 }}>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>If Child Busy</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>If Child Busy</label>
               <select
                 value={String(data.backpressureMode ?? "outbox")}
                 onChange={(e) => patch({ backpressureMode: e.target.value as BackpressureMode })}
@@ -819,7 +823,7 @@ export default function NodeInspector({
               </select>
             </div>
             <div>
-              <label style={{ ...labelStyle, fontSize: 9.5 }}>Max Outbox (b)</label>
+              <label style={{ ...labelStyle, fontSize: 11 }}>Max Outbox (b)</label>
               <input
                 type="number"
                 min={0}
@@ -833,7 +837,7 @@ export default function NodeInspector({
           </div>
 
           <div>
-            <label style={{ ...labelStyle, fontSize: 9.5 }}>Stuck Batch Item Timeout (min, 0 = off)</label>
+            <label style={{ ...labelStyle, fontSize: 11 }}>Stuck Batch Item Timeout (min, 0 = off)</label>
             <input
               type="number"
               min={0}
@@ -854,7 +858,7 @@ export default function NodeInspector({
                   gridTemplateColumns: "1fr 1fr 1fr",
                   gap: 4,
                   fontFamily: font.mono,
-                  fontSize: 10,
+                  fontSize: 11,
                   color: color.ink,
                 }}
               >
@@ -866,7 +870,7 @@ export default function NodeInspector({
                 <div>Held b: <strong>{runtime.outboxBatches}</strong></div>
               </div>
               {(runtime.totalTimedOutItems ?? 0) > 0 && (
-                <div style={{ fontFamily: font.mono, fontSize: 10, color: textColor.pink, fontWeight: 700 }}>
+                <div style={{ fontFamily: font.mono, fontSize: 11, color: textColor.pink, fontWeight: 700 }}>
                   Timed out items: {runtime.totalTimedOutItems}
                 </div>
               )}
@@ -878,10 +882,10 @@ export default function NodeInspector({
                   style={{
                     border: `2px solid ${color.ink}`,
                     background: runtime.paused ? color.green : color.pink,
-                    color: color.ink,
+                    color: color.onAccent,
                     padding: "3px 7px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
@@ -895,10 +899,10 @@ export default function NodeInspector({
                   style={{
                     border: `2px solid ${color.ink}`,
                     background: color.yellow,
-                    color: color.ink,
+                    color: color.onAccent,
                     padding: "3px 7px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
@@ -913,10 +917,10 @@ export default function NodeInspector({
                     style={{
                       border: `2px solid ${color.ink}`,
                       background: color.orange,
-                      color: color.ink,
+                      color: color.onAccent,
                       padding: "3px 7px",
                       fontFamily: font.mono,
-                      fontSize: 9.5,
+                      fontSize: 11,
                       fontWeight: 700,
                       cursor: "pointer",
                     }}
@@ -930,10 +934,10 @@ export default function NodeInspector({
                   style={{
                     border: `2px solid ${color.ink}`,
                     background: showQueueDetail ? color.blue : color.sand,
-                    color: showQueueDetail ? color.white : color.ink,
+                    color: showQueueDetail ? color.onAccent : color.ink,
                     padding: "3px 7px",
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
@@ -948,7 +952,7 @@ export default function NodeInspector({
                     background: color.bg,
                     padding: 6,
                     fontFamily: font.mono,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     maxHeight: 160,
                     overflowY: "auto",
                     display: "flex",
@@ -1062,6 +1066,7 @@ export default function NodeInspector({
                         gap: 6,
                         padding: "4px 6px",
                         background: checked ? color.yellow : "transparent",
+                        color: checked ? color.onAccent : color.ink,
                         cursor: "pointer",
                         fontFamily: font.body,
                         fontSize: 12,
@@ -1077,7 +1082,7 @@ export default function NodeInspector({
                           <strong>{acc.label}</strong> ({acc.emailAddress})
                         </span>
                       </span>
-                      <span style={{ display: "flex", gap: 3, flexShrink: 0, fontFamily: font.mono, fontSize: 9, fontWeight: 700 }}>
+                      <span style={{ display: "flex", gap: 3, flexShrink: 0, fontFamily: font.mono, fontSize: 11, fontWeight: 700 }}>
                         <span style={{ border: `1px solid ${color.ink}`, padding: "0 3px", background: color.sand }}>
                           {pTag}
                         </span>
@@ -1102,7 +1107,7 @@ export default function NodeInspector({
                 </div>
               )}
               {selectedPoolIds.length > 1 && (
-                <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60, marginTop: 4 }}>
+                <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, marginTop: 4 }}>
                   Round-robin rotation active across {selectedPoolIds.length} inboxes.
                 </div>
               )}
@@ -1149,10 +1154,10 @@ export default function NodeInspector({
                         gap: 3,
                         border: `2px solid ${color.ink}`,
                         background: color.yellow,
-                        color: color.ink,
+                        color: color.onAccent,
                         padding: "2px 7px",
                         fontFamily: font.body,
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: 700,
                         textDecoration: "none",
                       }}
@@ -1217,7 +1222,7 @@ export default function NodeInspector({
                         gap: 4,
                       }}
                     >
-                      <div style={{ fontFamily: font.mono, fontSize: 10, fontWeight: 700, color: color.ink60, textTransform: "uppercase" }}>
+                      <div style={{ fontFamily: font.mono, fontSize: 11, fontWeight: 700, color: color.ink60, textTransform: "uppercase" }}>
                         Preview (saved copy)
                       </div>
                       <div style={{ fontFamily: font.body, fontSize: 12, fontWeight: 700, color: color.ink, wordBreak: "break-word" }}>
@@ -1271,7 +1276,7 @@ export default function NodeInspector({
 
             {/* Test Send */}
             <div style={{ border: `2px solid ${color.ink}`, background: color.white, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, textTransform: "uppercase", color: color.ink }}>
+              <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, textTransform: "uppercase", color: color.ink }}>
                 Send Test Email
               </div>
               <input
@@ -1412,7 +1417,7 @@ export default function NodeInspector({
                   gap: 4,
                 }}
               >
-                <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, textTransform: "uppercase", color: color.ink60 }}>
+                <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, textTransform: "uppercase", color: color.ink60 }}>
                   {parentNodes.length > 0 ? "Options adapted to connected parent(s):" : "No parent connected yet"}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -1426,7 +1431,7 @@ export default function NodeInspector({
                           color: NODE_META[p.type]?.headerText ?? color.ink,
                           padding: "1px 6px",
                           fontFamily: font.mono,
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: 700,
                         }}
                       >
@@ -1434,7 +1439,7 @@ export default function NodeInspector({
                       </span>
                     ))
                   ) : (
-                    <span style={{ fontFamily: font.mono, fontSize: 10, color: color.ink60 }}>
+                    <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                       Showing general lead rules — connect a node to unlock step-specific rules.
                     </span>
                   )}
@@ -1463,10 +1468,11 @@ export default function NodeInspector({
                         alignSelf: "flex-start",
                         border: `2px solid ${color.ink}`,
                         background: color.yellow,
+                        color: color.onAccent,
                         padding: "2px 8px",
                         fontFamily: font.body,
                         fontWeight: 700,
-                        fontSize: 10.5,
+                        fontSize: 11,
                         cursor: "pointer",
                       }}
                     >
@@ -2223,6 +2229,24 @@ export default function NodeInspector({
           <SocialDmInspector data={data} patch={patch} />
         )}
 
+        {/* AUTHENTICATED SOCIAL SCRAPERS */}
+        {(node.type === "facebook_scraper" ||
+          node.type === "instagram_scraper" ||
+          node.type === "linkedin_scraper") && (
+          <SocialScraperInspector
+            platform={
+              node.type === "facebook_scraper"
+                ? "facebook"
+                : node.type === "instagram_scraper"
+                  ? "instagram"
+                  : "linkedin"
+            }
+            data={data}
+            socialAccounts={socialAccounts}
+            patch={patch}
+          />
+        )}
+
         {/* GOOGLE SHEETS / AIRTABLE APPEND ROW */}
         {node.type === "sheets_append" && (
           <SheetsAppendInspector data={data} patch={patch} />
@@ -2257,7 +2281,7 @@ export default function NodeInspector({
                   <span style={{ color: color.ink60, marginRight: 5 }}>←</span>
                   {edge.nodeLabel}
                   {edge.handleLabel && (
-                    <span style={{ marginLeft: 5, fontFamily: font.mono, fontSize: 10, fontWeight: 700, color: color.ink60 }}>
+                    <span style={{ marginLeft: 5, fontFamily: font.mono, fontSize: 11, fontWeight: 700, color: color.ink60 }}>
                       {edge.handleLabel}
                     </span>
                   )}
@@ -2301,7 +2325,7 @@ export default function NodeInspector({
                   <span style={{ color: color.ink60, marginRight: 5 }}>→</span>
                   {edge.nodeLabel}
                   {edge.handleLabel && (
-                    <span style={{ marginLeft: 5, fontFamily: font.mono, fontSize: 10, fontWeight: 700, color: color.ink60 }}>
+                    <span style={{ marginLeft: 5, fontFamily: font.mono, fontSize: 11, fontWeight: 700, color: color.ink60 }}>
                       {edge.handleLabel}
                     </span>
                   )}

@@ -28,7 +28,7 @@ const labelStyle: React.CSSProperties = {
   display: "block",
   fontFamily: font.body,
   fontWeight: 700,
-  fontSize: 10.5,
+  fontSize: 11,
   letterSpacing: "0.4px",
   textTransform: "uppercase",
   color: color.ink,
@@ -135,7 +135,7 @@ export function ScheduleTriggerInspector({
             flexDirection: "column",
             gap: 4,
             fontFamily: font.mono,
-            fontSize: 10.5,
+            fontSize: 11,
           }}
         >
           <div>
@@ -171,9 +171,11 @@ export function ScheduleTriggerInspector({
               style={{
                 border: `1.5px solid ${color.ink}`,
                 background: data.cronExpression === p.cron ? color.yellow : color.white,
-                padding: "2px 6px",
+                color: data.cronExpression === p.cron ? color.onAccent : color.ink,
+                minHeight: 28,
+                padding: "3px 8px",
                 fontFamily: font.mono,
-                fontSize: 10,
+                fontSize: 11,
                 cursor: "pointer",
               }}
             >
@@ -303,7 +305,7 @@ export function ScheduleTriggerInspector({
         <span>Run immediately when first activated</span>
       </label>
 
-      <div style={{ fontSize: 10.5, fontFamily: font.body, color: color.ink60, lineHeight: 1.4 }}>
+      <div style={{ fontSize: 11, fontFamily: font.body, color: color.ink60, lineHeight: 1.4 }}>
         Leads already active in this automation or suppressed are always skipped. Unknown filter
         rules fail closed (enroll nothing).
       </div>
@@ -326,7 +328,7 @@ export function ScheduleTriggerInspector({
             <div
               style={{
                 fontFamily: font.mono,
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: 700,
                 color: runMsg.kind === "ok" ? textColor.green : color.pink,
               }}
@@ -432,7 +434,7 @@ export function SendWhatsAppInspector({
               placeholder="{{first_name}}, {{name}}"
               style={inputStyle}
             />
-            <div style={{ marginTop: 4, fontSize: 10.5, fontFamily: font.body, color: color.ink60 }}>
+            <div style={{ marginTop: 4, fontSize: 11, fontFamily: font.body, color: color.ink60 }}>
               Each comma-separated slot renders tokens individually so commas inside company names
               do not split a parameter.
             </div>
@@ -445,7 +447,7 @@ export function SendWhatsAppInspector({
             <span
               style={{
                 fontFamily: font.mono,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: 700,
                 color: bodyText.length > charLimit ? color.pink : color.ink60,
               }}
@@ -597,7 +599,7 @@ export function SocialDmInspector({
             <span
               style={{
                 fontFamily: font.mono,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: 700,
                 color: messageText.length > charLimit ? color.pink : color.ink60,
               }}
@@ -813,12 +815,14 @@ export function SheetsAppendInspector({
             style={{
               border: `1.5px solid ${color.ink}`,
               background: color.yellow,
-              padding: "1px 6px",
+              color: color.onAccent,
+              minHeight: 28,
+              padding: "2px 8px",
               display: "inline-flex",
               alignItems: "center",
               gap: 2,
               fontFamily: font.mono,
-              fontSize: 10,
+              fontSize: 11,
               cursor: "pointer",
             }}
           >
