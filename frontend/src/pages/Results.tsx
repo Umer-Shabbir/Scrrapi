@@ -50,7 +50,7 @@ type Tab = (typeof TABS)[number];
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 10, color: color.ink60 }}>{label}</p>
+      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>{label}</p>
       <p style={{ margin: "2px 0 0", fontFamily: font.body, fontSize: 15, color: color.ink }}>{value}</p>
     </div>
   );
@@ -64,7 +64,7 @@ function TargetsTable({ targets }: { targets: JobDetail["targets"] }) {
           <thead>
             <tr style={{ background: color.sand }}>
               {["KEYWORD", "ZIP", "LOCATION", "PLACES", "STATUS"].map((h) => (
-                <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.35px", color: color.ink }}>{h}</th>
+                <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.35px", color: color.ink }}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -316,7 +316,7 @@ export default function Results() {
             fontFamily: font.body,
             fontWeight: 700,
             fontSize: 12.5,
-            color: color.ink,
+            color: color.onAccent,
           }}
         >
           <span>{setNotice.text}</span>
@@ -342,8 +342,9 @@ export default function Results() {
             )}
             <button
               type="button"
+              aria-label="Dismiss notification"
               onClick={() => setSetNotice(null)}
-              style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink }}
+              style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.onAccent, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}
             >
               ✕
             </button>
@@ -366,7 +367,7 @@ export default function Results() {
             marginBottom: 12,
           }}
         >
-          <span style={{ fontFamily: font.head, fontSize: 13, color: color.ink }}>
+          <span style={{ fontFamily: font.head, fontSize: 13.5, color: color.onAccent }}>
             {selectedIds.size} SELECTED
           </span>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>

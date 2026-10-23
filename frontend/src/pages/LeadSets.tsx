@@ -450,7 +450,7 @@ export default function LeadSets() {
       {/* System views + Custom sets */}
       <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase", minWidth: 80 }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase", minWidth: 80 }}>
             Views
           </span>
           {[
@@ -467,7 +467,8 @@ export default function LeadSets() {
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 8,
-                  padding: "7px 10px",
+                  minHeight: 32,
+                  padding: "5px 10px",
                   border: `2px solid ${active ? color.ink : color.rule}`,
                   background: active ? color.yellow : color.white,
                   boxShadow: active ? `2px 2px 0px ${color.ink}` : "none",
@@ -476,10 +477,10 @@ export default function LeadSets() {
                 }}
               >
                 <span style={{ width: 10, height: 10, background: item.swatch, border: `1.5px solid ${color.ink}`, flexShrink: 0 }} />
-                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12.5, color: color.ink, whiteSpace: "nowrap" }}>
+                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: active ? color.onAccent : color.ink, whiteSpace: "nowrap" }}>
                   {item.label}
                 </span>
-                <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.ink }}>
+                <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: active ? color.onAccent : color.ink, fontVariantNumeric: "tabular-nums" }}>
                   {item.count.toLocaleString()}
                 </span>
               </button>
@@ -497,7 +498,7 @@ export default function LeadSets() {
             flexWrap: "wrap",
           }}
         >
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase", minWidth: 80 }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase", minWidth: 80 }}>
             Custom Sets ({sets.length})
           </span>
           {sets.length === 0 ? (
@@ -552,7 +553,7 @@ export default function LeadSets() {
                     style={{
                       fontFamily: font.mono,
                       fontWeight: 700,
-                      fontSize: 10.5,
+                      fontSize: 11,
                       padding: "1px 5px",
                       border: `1.5px solid ${color.ink}`,
                       background: color.white,
@@ -755,13 +756,13 @@ export default function LeadSets() {
                 background: advancedOpen || activeFilterCount > 0 ? color.yellow : color.white,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 11.5,
+                fontSize: 12,
                 textTransform: "uppercase",
                 cursor: "pointer",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                color: color.ink,
+                color: advancedOpen || activeFilterCount > 0 ? color.onAccent : color.ink,
               }}
             >
               <FilterListIcon sx={{ fontSize: 16 }} />
@@ -801,7 +802,7 @@ export default function LeadSets() {
               style={{
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 9.5,
+                fontSize: 11,
                 color: color.ink60,
                 textTransform: "uppercase",
                 marginRight: 2,
@@ -823,7 +824,7 @@ export default function LeadSets() {
             ).map(([key, offLabel, trueLabel, falseLabel]) => {
               const val = filters[key];
               const bg = val === true ? color.ink : val === false ? color.pink : color.white;
-              const fg = val === true ? color.white : color.ink;
+              const fg = val === true ? color.white : val === false ? color.onAccent : color.ink;
               const label = val === true ? `✓ ${trueLabel}` : val === false ? `✕ ${falseLabel}` : offLabel;
               return (
                 <button
@@ -832,14 +833,14 @@ export default function LeadSets() {
                   title="Click to cycle: Any → Has → Missing → Any"
                   onClick={() => cycleTriFilter(key)}
                   style={{
-                    height: 26,
+                    minHeight: 32,
                     padding: "0 10px",
                     border: `2px solid ${color.ink}`,
                     background: bg,
                     color: fg,
                     fontFamily: font.body,
                     fontWeight: 700,
-                    fontSize: 10.5,
+                    fontSize: 11,
                     textTransform: "uppercase",
                     cursor: "pointer",
                   }}
@@ -853,7 +854,7 @@ export default function LeadSets() {
           {/* Active Custom Rule Chips (visible even when Filters drawer is collapsed) */}
           {!advancedOpen && completeRules.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink60, textTransform: "uppercase" }}>
+              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
                 Rules ({filterSpec.match === "any" ? "ANY / OR" : "ALL / AND"}):
               </span>
               {completeRules.map((rule) => (
@@ -863,14 +864,14 @@ export default function LeadSets() {
                     display: "inline-flex",
                     alignItems: "center",
                     gap: 5,
-                    height: 24,
+                    height: 28,
                     padding: "0 6px 0 8px",
                     border: `2px solid ${color.ink}`,
                     background: color.yellow,
-                    color: color.ink,
+                    color: color.onAccent,
                     fontFamily: font.body,
                     fontWeight: 700,
-                    fontSize: 10.5,
+                    fontSize: 11,
                   }}
                 >
                   {formatRuleChip(rule)}
@@ -886,10 +887,12 @@ export default function LeadSets() {
                     style={{
                       border: "none",
                       background: "transparent",
-                      color: color.ink,
+                      color: color.onAccent,
                       cursor: "pointer",
                       display: "grid",
                       placeItems: "center",
+                      minWidth: 24,
+                      minHeight: 24,
                       padding: 0,
                     }}
                   >
@@ -908,7 +911,7 @@ export default function LeadSets() {
                   color: color.ink,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10,
+                  fontSize: 11,
                   cursor: "pointer",
                 }}
               >
@@ -936,7 +939,7 @@ export default function LeadSets() {
                 }}
               >
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Category
                 </label>
                 <input
@@ -953,7 +956,7 @@ export default function LeadSets() {
                 </datalist>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   City
                 </label>
                 <input
@@ -970,7 +973,7 @@ export default function LeadSets() {
                 </datalist>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   State
                 </label>
                 <input
@@ -987,7 +990,7 @@ export default function LeadSets() {
                 </datalist>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Status
                 </label>
                 <select
@@ -1002,7 +1005,7 @@ export default function LeadSets() {
                 </select>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Sentiment
                 </label>
                 <select
@@ -1019,7 +1022,7 @@ export default function LeadSets() {
                 </select>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Tag
                 </label>
                 <input
@@ -1036,7 +1039,7 @@ export default function LeadSets() {
                 </datalist>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Min Rating
                 </label>
                 <input
@@ -1051,7 +1054,7 @@ export default function LeadSets() {
                 />
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Min Reviews
                 </label>
                 <input
@@ -1064,7 +1067,7 @@ export default function LeadSets() {
                 />
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Suppressed
                 </label>
                 <select
@@ -1083,7 +1086,7 @@ export default function LeadSets() {
                 </select>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Scraped After
                 </label>
                 <input
@@ -1094,7 +1097,7 @@ export default function LeadSets() {
                 />
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 4 }}>
                   Scraped Before
                 </label>
                 <input
@@ -1108,7 +1111,7 @@ export default function LeadSets() {
               {/* Source Jobs multi-select chips */}
               {(facets?.jobs ?? []).length > 0 && (
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ display: "block", fontSize: 10, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 6 }}>
+                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, fontFamily: font.body, textTransform: "uppercase", marginBottom: 6 }}>
                     Filter by Source Jobs
                   </label>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1120,10 +1123,11 @@ export default function LeadSets() {
                           type="button"
                           onClick={() => toggleJobFilter(job.id)}
                           style={{
-                            padding: "4px 9px",
+                            minHeight: 32,
+                            padding: "4px 10px",
                             border: `2px solid ${color.ink}`,
                             background: active ? color.blue : color.white,
-                            color: active ? color.white : color.ink,
+                            color: active ? color.onAccent : color.ink,
                             fontFamily: font.body,
                             fontWeight: 700,
                             fontSize: 11,
@@ -1163,10 +1167,10 @@ export default function LeadSets() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontFamily: font.head, fontSize: 13, color: color.ink }}>
+              <span style={{ fontFamily: font.head, fontSize: 13.5, color: color.onAccent }}>
                 {selectedIds.size.toLocaleString()} SELECTED
                 {total > 0 && (
-                  <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.ink60, marginLeft: 6 }}>
+                  <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.onAccentMuted, marginLeft: 6 }}>
                     of {total.toLocaleString()} matching
                   </span>
                 )}

@@ -186,7 +186,7 @@ function ExportHistoryTable({
         <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}` }}>
           {headers.map((h) => (
             <div key={h} style={{ padding: "0 12px", height: 36, display: "flex", alignItems: "center", minWidth: h === "ACTIONS" ? 180 : 100, flex: h === "ACTIONS" ? 1 : undefined }}>
-              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.315px", color: color.ink }}>{h}</span>
+              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.315px", color: color.ink }}>{h}</span>
             </div>
           ))}
         </div>
@@ -453,7 +453,9 @@ export default function ExportPage() {
                 }
               }}
               style={{
-                width: 198,
+                width: "min(198px, 100%)",
+                flex: "1 1 160px",
+                minWidth: 0,
                 boxSizing: "border-box",
                 padding: 14,
                 textAlign: "left",
@@ -463,20 +465,20 @@ export default function ExportPage() {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink }}>{f.label}</span>
+                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: format === f.value ? color.onAccent : color.ink }}>{f.label}</span>
                 <NeoRadio checked={format === f.value} onChange={() => setFormat(f.value)} />
               </div>
-              <p style={{ margin: 0, fontFamily: font.body, fontSize: 11.5, color: color.ink60 }}>{f.hint}</p>
+              <p style={{ margin: 0, fontFamily: font.body, fontSize: 12, color: format === f.value ? color.onAccentMuted : color.ink60 }}>{f.hint}</p>
             </div>
           ))}
           {COMING_SOON.map((f) => (
-            <div key={f.value} style={{ width: 198, padding: 14, background: color.white, border: `3px solid ${color.ink}`, opacity: 0.55 }}>
+            <div key={f.value} style={{ width: "min(198px, 100%)", flex: "1 1 160px", minWidth: 0, boxSizing: "border-box", padding: 14, background: color.white, border: `3px solid ${color.ink}`, opacity: 0.55 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink }}>{f.label}</span>
+                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: color.ink }}>{f.label}</span>
                 <NeoRadio checked={false} disabled />
               </div>
-              <p style={{ margin: "0 0 6px", fontFamily: font.body, fontSize: 11.5, color: color.ink60 }}>{f.hint}</p>
-              <span style={{ display: "inline-block", background: color.sand, padding: "2px 6px", fontFamily: font.body, fontWeight: 700, fontSize: 9.5, letterSpacing: "0.285px", color: color.ink60 }}>
+              <p style={{ margin: "0 0 6px", fontFamily: font.body, fontSize: 12, color: color.ink60 }}>{f.hint}</p>
+              <span style={{ display: "inline-block", background: color.sand, padding: "2px 6px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.285px", color: color.ink60 }}>
                 COMING SOON
               </span>
             </div>
@@ -485,7 +487,7 @@ export default function ExportPage() {
       </div>
 
       <div className="neo-responsive-row" style={{ display: "flex", gap: 16, marginBottom: 24, flexWrap: "wrap" }}>
-        <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 400, flex: 1 }}>
+        <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 0, flex: "1 1 320px", boxSizing: "border-box" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", color: color.ink }}>COLUMNS</p>
           </div>
@@ -494,7 +496,7 @@ export default function ExportPage() {
           ))}
         </div>
 
-        <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 400, flex: 1 }}>
+        <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 0, flex: "1 1 320px", boxSizing: "border-box" }}>
           <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", color: color.ink }}>ROW SCOPE</p>
           <RowScopeOption label="All rows" count={`${totalPlaces.toLocaleString()} places`} selected onSelect={() => {}} />
           {/* Disabled -- would need grid-side filter/selection state the
@@ -516,7 +518,7 @@ export default function ExportPage() {
           fails only this one area, not the whole page). */}
       {activeExportQuery.data?.status === "error" && (
         <div style={{ background: color.pink, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, maxWidth: 1126 }}>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink }}>
+          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: color.onAccent }}>
             EXPORT GENERATION FAILED — your configuration above is unchanged.
           </p>
         </div>
