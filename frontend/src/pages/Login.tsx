@@ -110,7 +110,7 @@ function Field({
     <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%" }}>
       <Box
         component="label"
-        sx={{ fontFamily: fontBody, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.3675px", textTransform: "uppercase", color: ink }}
+        sx={{ fontFamily: fontBody, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", textTransform: "uppercase", color: ink }}
       >
         {label}
       </Box>
@@ -156,7 +156,7 @@ function Field({
           m: 0,
           fontFamily: fontBody,
           fontWeight: 700,
-          fontSize: 10,
+          fontSize: 11,
           letterSpacing: "0.4px",
           textTransform: "uppercase",
           color: error ? pink : ink60,
@@ -475,7 +475,7 @@ export default function Login() {
                 ))}
               </Box>
               {totpError && (
-                <Box sx={{ display: "flex", alignItems: "center", gap: "4px", fontFamily: fontBody, fontWeight: 700, fontSize: 10, textTransform: "uppercase", color: pink, justifyContent: "center" }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: "4px", fontFamily: fontBody, fontWeight: 700, fontSize: 11, textTransform: "uppercase", color: pink, justifyContent: "center" }}>
                   <WarningAmberIcon sx={{ fontSize: 12 }} />
                   {totpError}
                 </Box>

@@ -55,8 +55,8 @@ function Badge({ label, tone }: { label: string; tone: "green" | "pink" }) {
         display: "inline-flex", alignItems: "center", justifyContent: "center",
         height: 22, padding: "0 8px", border: `2px solid ${color.ink}`,
         background: tone === "green" ? color.green : color.pink,
-        fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.42px",
-        textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap",
+        fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.42px",
+        textTransform: "uppercase", color: color.onAccent, whiteSpace: "nowrap",
       }}
     >
       {label}
@@ -99,7 +99,7 @@ function UsageChart({ history }: { history: AccountResponse["usageHistory"] }) {
       <div style={{ display: "flex", gap: 8, height: 140, alignItems: "flex-end" }}>
         {history.map((h) => (
           <div key={h.month} style={{ flex: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column", gap: 4, alignItems: "center", justifyContent: "flex-end" }}>
-            <span style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60 }}>
+            <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
               {h.places >= 1000 ? `${(h.places / 1000).toFixed(0)}k` : h.places}
             </span>
             <div style={{ width: "100%", maxWidth: 48, height: `${Math.max(4, (h.places / max) * 100)}%`, background: color.blue, border: `2px solid ${color.ink}` }} />
@@ -108,7 +108,7 @@ function UsageChart({ history }: { history: AccountResponse["usageHistory"] }) {
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         {history.map((h) => (
-          <span key={h.month} style={{ flex: 1, minWidth: 0, textAlign: "center", fontFamily: font.body, fontWeight: 500, fontSize: 10, color: color.ink60 }}>
+          <span key={h.month} style={{ flex: 1, minWidth: 0, textAlign: "center", fontFamily: font.body, fontWeight: 500, fontSize: 11, color: color.ink60 }}>
             {h.month.slice(5)}/{h.month.slice(2, 4)}
           </span>
         ))}

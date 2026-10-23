@@ -39,8 +39,8 @@ function ResultChip({ success }: { success: boolean }) {
         background: success ? color.green : color.pink,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: 10,
-        color: color.ink,
+        fontSize: 11,
+        color: color.onAccent,
         whiteSpace: "nowrap",
       }}
     >
@@ -52,7 +52,7 @@ function ResultChip({ success }: { success: boolean }) {
 function DiffColumn({ label, data }: { label: string; data: Record<string, unknown> }) {
   return (
     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink60 }}>
+      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.21px", color: color.ink60 }}>
         {label}
       </span>
       <pre style={{ margin: 0, background: color.white, border: `2px solid ${color.ink}`, padding: "8px 10px", fontFamily: font.mono, fontSize: 11, color: color.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
@@ -96,7 +96,7 @@ function EventRow({ event, index }: { event: AuditEvent; index: number }) {
                   e.stopPropagation();
                   setExpanded((v) => !v);
                 }}
-                style={{ border: "none", background: "transparent", padding: 2, cursor: "pointer", fontFamily: font.body, fontSize: 10, color: color.ink60, transform: expanded ? "rotate(180deg)" : "none" }}
+                style={{ border: "none", background: "transparent", padding: 2, cursor: "pointer", fontFamily: font.body, fontSize: 11, color: color.ink60, transform: expanded ? "rotate(180deg)" : "none" }}
               >
                 ▾
               </button>
@@ -188,7 +188,7 @@ export default function AuditLog() {
 
       <div className="neo-responsive-row" style={{ display: "flex", gap: 12, alignItems: "flex-end", marginBottom: 20 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, width: 200 }}>
-          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
             Actor
           </label>
           <select
@@ -204,7 +204,7 @@ export default function AuditLog() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, width: 200 }}>
-          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
             Action type
           </label>
           <select
@@ -220,7 +220,7 @@ export default function AuditLog() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, width: 160 }}>
-          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
             From
           </label>
           <input
@@ -232,7 +232,7 @@ export default function AuditLog() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6, width: 160 }}>
-          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
             To
           </label>
           <input
@@ -283,7 +283,7 @@ export default function AuditLog() {
               <thead>
                 <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
                   {[["TIMESTAMP", 160], ["ACTOR", 190], ["ACTION", 220], ["TARGET", 220], ["IP", 130], ["RESULT", 100]].map(([h, w]) => (
-                    <th key={h as string} scope="col" style={{ textAlign: "left", padding: "0 12px", minWidth: w as number, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink, whiteSpace: "nowrap" }}>
+                    <th key={h as string} scope="col" style={{ textAlign: "left", padding: "0 12px", minWidth: w as number, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.21px", color: color.ink, whiteSpace: "nowrap" }}>
                       {h}
                     </th>
                   ))}

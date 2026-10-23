@@ -40,8 +40,48 @@ const ROLE_OPTIONS: { role: TeamRole; description: string }[] = [
   { role: "viewer", description: "Read-only access to jobs, results and dashboards." },
 ];
 
-function MemberStatusChip({ status }: { status: TeamMember["status"] }) {
-  const active = status === "active";
+function MemberStatusChip({ status, neverSignedIn }: { status: TeamMember["status"]; neverSignedIn?: boolean }) {
+  if (status === "disabled") {
+    return (
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          padding: "3px 8px",
+          border: `2px solid ${color.ink}`,
+          background: color.sand,
+          fontFamily: font.body,
+          fontWeight: 700,
+          fontSize: 11,
+          color: color.ink,
+          whiteSpace: "nowrap",
+        }}
+      >
+        ✕ DISABLED
+      </span>
+    );
+  }
+  if (neverSignedIn) {
+    return (
+      <span
+        title="Account created, has not signed in yet"
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          padding: "3px 8px",
+          border: `2px solid ${color.ink}`,
+          background: color.yellow,
+          fontFamily: font.body,
+          fontWeight: 700,
+          fontSize: 11,
+          color: color.onAccent,
+          whiteSpace: "nowrap",
+        }}
+      >
+        ● INVITED
+      </span>
+    );
+  }
   return (
     <span
       style={{
@@ -49,15 +89,15 @@ function MemberStatusChip({ status }: { status: TeamMember["status"] }) {
         alignItems: "center",
         padding: "3px 8px",
         border: `2px solid ${color.ink}`,
-        background: active ? color.green : color.sand,
+        background: color.green,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: 10,
-        color: color.ink,
+        fontSize: 11,
+        color: color.onAccent,
         whiteSpace: "nowrap",
       }}
     >
-      {active ? "✓ ACTIVE" : "✕ DISABLED"}
+      ✓ ACTIVE
     </span>
   );
 }
@@ -72,7 +112,7 @@ function RoleMatrixPanel({ rows }: { rows: TeamResponse["roleMatrix"] }) {
         <thead>
           <tr style={{ background: color.sand, border: `3px solid ${color.ink}`, height: 32 }}>
             {["CAPABILITY", "OWNER", "OPERATOR", "VIEWER"].map((h, i) => (
-              <th key={h} scope="col" style={{ textAlign: "left", padding: "0 12px", width: i === 0 ? undefined : 100, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>
+              <th key={h} scope="col" style={{ textAlign: "left", padding: "0 12px", width: i === 0 ? undefined : 100, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.21px", color: color.ink }}>
                 {h}
               </th>
             ))}
@@ -86,7 +126,10 @@ function RoleMatrixPanel({ rows }: { rows: TeamResponse["roleMatrix"] }) {
               </td>
               {([row.owner, row.operator, row.viewer] as const).map((flag, i) => (
                 <td key={i} style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 700, fontSize: 13, color: flag ? textColor.green : color.ink60 }}>
-                  {flag ? "✓" : "—"}
+                  <span aria-hidden="true">{flag ? "✓" : "—"}</span>
+                  <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
+                    {flag ? "Allowed" : "Not allowed"}
+                  </span>
                 </td>
               ))}
             </tr>
@@ -123,7 +166,7 @@ function MemberTable({
           <thead>
             <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
               {[["EMAIL", 280], ["ROLE", 130], ["LAST SEEN", 150], ["STATUS", 110], ["ACTIONS", 0]].map(([h, w]) => (
-                <th key={h as string} scope="col" style={{ textAlign: "left", padding: "0 12px", minWidth: (w as number) || undefined, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink, whiteSpace: "nowrap" }}>
+                <th key={h as string} scope="col" style={{ textAlign: "left", padding: "0 12px", minWidth: (w as number) || undefined, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.21px", color: color.ink, whiteSpace: "nowrap" }}>
                   {h}
                 </th>
               ))}
@@ -142,7 +185,7 @@ function MemberTable({
                   <td style={{ padding: "0 12px", fontFamily: font.mono, fontSize: 11.5, color: color.ink, overflowWrap: "anywhere" }}>{m.email}</td>
                   <td style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink }}>{ROLE_LABEL[m.role]}</td>
                   <td style={{ padding: "0 12px", fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.ink, whiteSpace: "nowrap" }}>{lastSeenLabel(m)}</td>
-                  <td style={{ padding: "0 12px" }}><MemberStatusChip status={m.status} /></td>
+                  <td style={{ padding: "0 12px" }}><MemberStatusChip status={m.status} neverSignedIn={!m.lastSeenAt} /></td>
                   <td style={{ padding: "0 12px", whiteSpace: "nowrap" }}>
                     <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
                       {isOwner && !isSelf ? (
@@ -265,8 +308,8 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
   const cliSnippet = `mapscrape team invite --email ${email || "colleague@company.com"} --role ${role}`;
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
-      <div style={{ background: color.white, width: 450, height: "100%", boxShadow: shadow.lg, display: "flex", flexDirection: "column" }}>
+    <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
+      <div className="neo-slide-enter" style={{ background: color.white, width: 450, height: "100%", boxShadow: shadow.lg, display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, color: color.white, padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>
             Invite member
@@ -275,7 +318,7 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 18, overflowY: "auto", flex: 1 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
               Email
             </label>
             <input
@@ -287,7 +330,7 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
               Role
             </label>
             {ROLE_OPTIONS.map((opt) => (
@@ -318,7 +361,7 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
               Or provision from the terminal
             </label>
             <pre style={{ margin: 0, background: color.sand, border: `3px solid ${color.ink}`, padding: 12, fontFamily: font.mono, fontSize: 11.5, color: color.ink, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
@@ -347,11 +390,11 @@ function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: 
 
 function InvitedRevealModal({ result, onClose }: { result: InviteMemberResponse; onClose: () => void }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1100 }}>
-      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 460, display: "flex", flexDirection: "column" }}>
-        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.green, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1100 }}>
+      <div className="neo-modal-enter" style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 460, display: "flex", flexDirection: "column" }}>
+        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.green, color: color.onAccent, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>Member invited</span>
-          <button type="button" aria-label="Close modal" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onClose} style={{ border: "none", background: "transparent", color: color.onAccent, cursor: "pointer", fontSize: 14, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink60 }}>

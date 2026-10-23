@@ -105,7 +105,7 @@ function KeysTable({
           <thead>
             <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
               {columns.map(([h, w]) => (
-                <th key={h} scope="col" style={{ textAlign: "left", padding: "0 10px", minWidth: w, fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.2px", color: color.ink, whiteSpace: "nowrap" }}>
+                <th key={h} scope="col" style={{ textAlign: "left", padding: "0 10px", minWidth: w, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.2px", color: color.ink, whiteSpace: "nowrap" }}>
                   {h}
                 </th>
               ))}
@@ -230,8 +230,8 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
-      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `10px 10px 0px 0px ${color.ink}`, width: 640, display: "flex", flexDirection: "column" }}>
+    <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
+      <div className="neo-modal-enter" style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `10px 10px 0px 0px ${color.ink}`, width: 640, display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>
             {result ? "Key created" : "Create key"}
@@ -243,7 +243,7 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
           {/* Label + scopes + IP allowlist come first -- fixed order from the
               bug list (Figma's own frame shows the key before these fields). */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
               Label
             </label>
             <input
@@ -253,7 +253,7 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
               placeholder="CI Pipeline"
               style={{ height: 40, padding: "0 12px", border: `3px solid ${color.ink}`, fontFamily: font.body, fontSize: 13, color: color.ink, background: result ? color.sand : color.white }}
             />
-            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", color: color.ink60, textTransform: "uppercase" }}>
+            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", color: color.ink60, textTransform: "uppercase" }}>
               A short name to identify this key later.
             </span>
           </div>
@@ -276,7 +276,7 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+            <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
               IP allowlist (optional)
             </label>
             <input
@@ -285,7 +285,7 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
               disabled={!!result}
               style={{ height: 40, padding: "0 12px", border: `3px solid ${color.ink}`, fontFamily: font.body, fontSize: 13, color: color.ink, background: result ? color.sand : color.white }}
             />
-            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", color: color.ink60, textTransform: "uppercase" }}>
+            <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", color: color.ink60, textTransform: "uppercase" }}>
               Comma-separated CIDR blocks. Leave blank to allow any IP.
             </span>
           </div>
@@ -302,7 +302,7 @@ function CreateKeyModal({ onClose }: { onClose: () => void }) {
                 Copy this key now — it will not be shown again.
               </p>
               <div style={{ background: color.yellow, border: `3px solid ${color.ink}`, padding: "12px 14px", wordBreak: "break-all" }}>
-                <span style={{ fontFamily: font.mono, fontSize: 13, color: color.ink }}>{result.key}</span>
+                <span style={{ fontFamily: font.mono, fontSize: 13.5, color: color.onAccent }}>{result.key}</span>
               </div>
               <div>
                 <NeoButton variant="secondary" size="sm" onClick={handleCopy}>
@@ -388,8 +388,8 @@ export default function ApiKeys() {
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "48px 0" }}>
           <div style={{ width: 64, height: 64, background: color.yellow, border: `3px solid ${color.ink}`, transform: "rotate(6deg)" }} />
           <h2 style={{ margin: 0, fontFamily: font.head, fontSize: 18, color: color.ink }}>NO API KEYS YET</h2>
-          <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink60, textAlign: "center", maxWidth: 420 }}>
-            Create a key to authenticate programmatic access to jobs, results and exports.
+          <p style={{ margin: 0, fontFamily: font.body, fontSize: 13.5, color: color.ink60, textAlign: "center", maxWidth: 420 }}>
+            No tokens exist yet. Generate one to get started with the REST API.
           </p>
           <NeoButton variant="primary" onClick={() => setCreateOpen(true)}>
             Create key
