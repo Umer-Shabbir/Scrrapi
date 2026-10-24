@@ -90,20 +90,24 @@ function parsePasteLine(line: string): ParsedLine | null {
 }
 
 function StatTile({ label, value, delta, fill }: { label: string; value: string; delta?: string; fill?: string }) {
+  const isAccent = !!fill && fill !== color.white && fill !== color.sand;
+  const fg = isAccent ? color.onAccent : color.ink;
+  const subFg = fill === color.yellow || fill === color.green || fill === color.orange ? color.onAccentMuted : isAccent ? color.onAccent : color.ink60;
   return (
     <div style={{ background: fill ?? color.white, border: `3px solid ${color.ink}`, padding: 14, flex: 1, minWidth: 180 }}>
-      <p style={{ margin: "0 0 8px", fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.315px", color: color.ink, textTransform: "uppercase" }}>
+      <p style={{ margin: "0 0 8px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.315px", color: fg, textTransform: "uppercase" }}>
         {label}
       </p>
-      <p style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>{value}</p>
+      <p style={{ margin: 0, fontFamily: font.head, fontSize: 28, color: fg, fontVariantNumeric: "tabular-nums" }}>{value}</p>
       {delta && (
-        <p style={{ margin: "4px 0 0", fontFamily: font.body, fontSize: 11, color: color.ink60 }}>{delta}</p>
+        <p style={{ margin: "4px 0 0", fontFamily: font.body, fontSize: 11, color: subFg }}>{delta}</p>
       )}
     </div>
   );
 }
 
 function StatusChip({ status: proxyStatus }: { status: string }) {
+  const isAccent = proxyStatus === "active" || proxyStatus === "cooling";
   return (
     <span
       style={{
@@ -115,8 +119,8 @@ function StatusChip({ status: proxyStatus }: { status: string }) {
         background: STATUS_FILL[proxyStatus] ?? color.sand,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: 10,
-        color: color.ink,
+        fontSize: 11,
+        color: isAccent ? color.onAccent : color.ink,
         textTransform: "uppercase",
         opacity: proxyStatus === "disabled" || proxyStatus === "retired" ? 0.6 : 1,
       }}
@@ -273,7 +277,7 @@ function ProxyRow({ proxy, onChanged, rowIndex }: { proxy: ProxyRecord; onChange
             DELETE
           </button>
           {testResult && (
-            <span style={{ fontFamily: font.mono, fontSize: 10.5, color: testResult.ok ? textColor.green : textColor.pink }}>
+            <span style={{ fontFamily: font.mono, fontSize: 11, color: testResult.ok ? textColor.green : textColor.pink }}>
               {testResult.ok ? `✓ ${testResult.latencyMs}ms` : `✕ ${testResult.detail}`}
             </span>
           )}
@@ -317,16 +321,16 @@ export default function Proxies() {
 
       {allRetired && (
         <div style={{ background: color.pink, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.ink }}>!</span>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.onAccent }}>!</span>
+          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13.5, color: color.onAccent }}>
             All proxies are retired — scraping will fail until new proxies are added.
           </p>
         </div>
       )}
       {!allRetired && degraded && (
         <div style={{ background: color.yellow, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12 }}>!</span>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.onAccent }}>!</span>
+          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13.5, color: color.onAccent }}>
             {stats!.cooling} of {stats!.total} proxies are cooling and block rate is {stats!.blockRatePct}% — jobs may slow down.
           </p>
         </div>
@@ -408,7 +412,7 @@ export default function Proxies() {
               <thead>
                 <tr style={{ background: color.sand, borderBottom: `3px solid ${color.ink}` }}>
                   {PROXY_TABLE_COLUMNS.map((col) => (
-                    <th key={col.label} scope="col" style={{ textAlign: "left", padding: "0 12px", height: 36, minWidth: col.width, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.315px", color: color.ink, whiteSpace: "nowrap" }}>
+                    <th key={col.label} scope="col" style={{ textAlign: "left", padding: "0 12px", height: 36, minWidth: col.width, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.315px", color: color.ink, whiteSpace: "nowrap" }}>
                       {col.label}
                     </th>
                   ))}

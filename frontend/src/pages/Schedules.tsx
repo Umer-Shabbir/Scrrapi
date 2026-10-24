@@ -73,16 +73,16 @@ function ResultBadge({ result }: { result: string | null }) {
       style={{
         display: "inline-flex",
         alignItems: "center",
-        height: 18,
+        height: 20,
         padding: "0 8px",
         border: `2px solid ${color.ink}`,
         background: RESULT_FILL[result] ?? color.sand,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: "10.5px",
+        fontSize: 11,
         letterSpacing: "0.42px",
         textTransform: "uppercase",
-        color: color.ink,
+        color: RESULT_FILL[result] ? color.onAccent : color.ink,
       }}
     >
       {RESULT_GLYPH[result] ?? ""} {result}
@@ -108,7 +108,7 @@ function EnabledSwitch({ enabled, onToggle, pending }: { enabled: boolean; onTog
         opacity: pending ? 0.6 : 1,
       }}
     >
-      <span style={{ position: "absolute", top: 1, left: enabled ? 22 : 1, width: 16, height: 16, background: color.ink }} />
+      <span style={{ position: "absolute", top: 1, left: enabled ? 22 : 1, width: 16, height: 16, background: enabled ? color.onAccent : color.ink }} />
     </button>
   );
 }
@@ -159,15 +159,15 @@ function NewScheduleDrawer({ templates, onClose, onCreated }: { templates: JobTe
   });
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
-      <div className="neo-responsive-fill" style={{ width: 480, background: color.white, borderLeft: `3px solid ${color.ink}`, boxShadow: `-10px 0px 0px 0px ${color.ink}`, height: "100%", display: "flex", flexDirection: "column" }}>
+    <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "flex", justifyContent: "flex-end", zIndex: 1000 }}>
+      <div className="neo-responsive-fill neo-slide-enter" style={{ width: 480, background: color.white, borderLeft: `3px solid ${color.ink}`, boxShadow: `-10px 0px 0px 0px ${color.ink}`, height: "100%", display: "flex", flexDirection: "column" }}>
         <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>NEW SCHEDULE</span>
           <button type="button" aria-label="Close drawer" onClick={onClose} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 16 }}>✕</button>
         </div>
         <div style={{ flex: 1, overflowY: "auto", padding: 24, boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 20 }}>
         <div>
-          <p style={{ margin: "0 0 6px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>Name</p>
+          <p style={{ margin: "0 0 6px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>Name</p>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -177,7 +177,7 @@ function NewScheduleDrawer({ templates, onClose, onCreated }: { templates: JobTe
         </div>
 
         <div>
-          <p style={{ margin: "0 0 6px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>Template</p>
+          <p style={{ margin: "0 0 6px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>Template</p>
           {templates.length === 0 ? (
             <p style={{ margin: 0, fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
               No templates yet — save one from the New Job Wizard first.
@@ -196,7 +196,7 @@ function NewScheduleDrawer({ templates, onClose, onCreated }: { templates: JobTe
         </div>
 
         <div>
-          <p style={{ margin: "0 0 6px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>Cadence</p>
+          <p style={{ margin: "0 0 6px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>Cadence</p>
           <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
             {(["daily", "weekly", "custom"] as CadenceMode[]).map((m) => (
               <button
@@ -270,7 +270,7 @@ function NewScheduleDrawer({ templates, onClose, onCreated }: { templates: JobTe
         </div>
 
         <div style={{ background: color.sand, border: `2px solid ${color.ink}`, padding: 12 }}>
-          <p style={{ margin: "0 0 8px", fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
+          <p style={{ margin: "0 0 8px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
             Next 5 runs
           </p>
           {previewError ? (

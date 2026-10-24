@@ -24,36 +24,61 @@ import { api, ApiError } from "../api/client";
 import { color, font, textColor } from "../theme/neobrutalist";
 import type { ComponentStatus, SystemHealthResponse } from "../types";
 
-const COMPONENT_LABELS: [keyof SystemHealthResponse["components"], string][] = [
-  ["api", "API"],
-  ["appDb", "APP DB"],
-  ["geoDb", "GEO DB"],
-  ["redis", "REDIS"],
-  ["celeryWorkers", "CELERY WORKERS"],
+const COMPONENT_LABELS: [keyof SystemHealthResponse["components"], string, string][] = [
+  ["api", "API", "Serves the web UI and REST endpoints."],
+  ["appDb", "APP DB", "Stores jobs, leads, settings, and users."],
+  ["geoDb", "GEO DB", "Provides countries, states, cities, and ZIP codes."],
+  ["redis", "REDIS", "Coordinates job queues — when down, new jobs cannot dispatch."],
+  ["celeryWorkers", "CELERY WORKERS", "Executes scrapes — when down, jobs stay queued or stalled."],
 ];
 
-function ComponentTile({ label, status }: { label: string; status: ComponentStatus }) {
+const QUEUE_DESCRIPTIONS: Record<string, string> = {
+  Queued: "Created, not yet picked up",
+  Dispatched: "Handed off to a worker",
+  Running: "Actively scraping now",
+  Waiting: "Held behind concurrency limit",
+};
+
+function ComponentTile({ label, impact, status }: { label: string; impact: string; status: ComponentStatus }) {
   const up = status.status === "up";
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 14, display: "flex", flexDirection: "column", gap: 6, width: 240 }}>
+    <div style={{ background: color.white, border: `3px solid ${up ? color.ink : color.pink}`, padding: 14, display: "flex", flexDirection: "column", gap: 6, flex: "1 1 200px", minWidth: 0, boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, letterSpacing: "0.24px", color: color.ink }}>{label}</span>
         <div style={{ flex: 1 }} />
-        <span style={{ width: 10, height: 10, borderRadius: "50%", background: up ? color.green : color.pink, display: "inline-block" }} />
+        <span
+          aria-hidden="true"
+          style={{ width: 10, height: 10, borderRadius: "50%", background: up ? color.green : color.pink, border: `1.5px solid ${color.ink}`, display: "inline-block", flexShrink: 0 }}
+        />
       </div>
-      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink }}>{up ? "UP" : "DOWN"}</span>
+      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: up ? textColor.green : textColor.pink }}>
+        {up ? "● UP" : "✕ DOWN"}
+      </span>
+      <span style={{ fontFamily: font.body, fontSize: 12, color: color.ink60, lineHeight: 1.35 }}>
+        {impact}
+      </span>
       {status.error && (
-        <span style={{ fontFamily: font.mono, fontSize: 9.5, color: textColor.pink, wordBreak: "break-word" }}>{status.error}</span>
+        <details style={{ marginTop: 2 }}>
+          <summary style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink60, cursor: "pointer" }}>
+            Technical details
+          </summary>
+          <code style={{ display: "block", marginTop: 4, fontFamily: font.mono, fontSize: 11, color: textColor.pink, wordBreak: "break-word", background: color.sand, padding: 6 }}>
+            {status.error}
+          </code>
+        </details>
       )}
     </div>
   );
 }
 
-function StatTile({ label, value }: { label: string; value: number }) {
+function StatTile({ label, value, description }: { label: string; value: number; description?: string }) {
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: "6px 6px 0px 0px black", padding: 16, display: "flex", flexDirection: "column", gap: 8, width: 240 }}>
+    <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: `6px 6px 0px 0px ${color.ink}`, padding: 16, display: "flex", flexDirection: "column", gap: 6, flex: "1 1 180px", minWidth: 0, boxSizing: "border-box" }}>
       <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.33px", textTransform: "uppercase", color: color.ink }}>{label}</span>
-      <span style={{ fontFamily: font.head, fontSize: 24, color: color.ink }}>{value}</span>
+      <span style={{ fontFamily: font.head, fontSize: 28, color: color.ink, fontVariantNumeric: "tabular-nums" }}>{value}</span>
+      {description && (
+        <span style={{ fontFamily: font.body, fontSize: 11.5, color: color.ink60 }}>{description}</span>
+      )}
     </div>
   );
 }
@@ -72,7 +97,7 @@ function WorkerTable({ workers }: { workers: SystemHealthResponse["workers"] }) 
         <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 36 }}>
           {[["HOSTNAME", 220], ["ACTIVE TASKS", 130], ["LAST HEARTBEAT", 160], ["STATUS", 110]].map(([h, w]) => (
             <div key={h as string} style={{ display: "flex", alignItems: "center", padding: "0 12px", width: w as number, flexShrink: 0 }}>
-              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.2px", color: color.ink }}>{h}</span>
+              <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.2px", color: color.ink }}>{h}</span>
             </div>
           ))}
         </div>
@@ -98,7 +123,7 @@ function WorkerTable({ workers }: { workers: SystemHealthResponse["workers"] }) 
                 style={{
                   display: "inline-flex", alignItems: "center", padding: "3px 8px",
                   border: `2px solid ${color.ink}`, background: w.online ? color.green : color.pink,
-                  fontFamily: font.body, fontWeight: 700, fontSize: 10, color: color.ink, whiteSpace: "nowrap",
+                  fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.onAccent, whiteSpace: "nowrap",
                 }}
               >
                 {w.online ? "✓ ONLINE" : "✕ UNRESPONSIVE"}
@@ -131,7 +156,7 @@ function WorkerTable({ workers }: { workers: SystemHealthResponse["workers"] }) 
                 style={{
                   display: "inline-flex", alignItems: "center", padding: "2px 6px",
                   border: `2px solid ${color.ink}`, background: w.online ? color.green : color.pink,
-                  fontFamily: font.body, fontWeight: 700, fontSize: 9.5, color: color.ink, whiteSpace: "nowrap",
+                  fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.onAccent, whiteSpace: "nowrap",
                 }}
               >
                 {w.online ? "✓ ONLINE" : "✕ UNRESPONSIVE"}
@@ -156,7 +181,7 @@ function GeoSeedPanel({ geoSeed }: { geoSeed: SystemHealthResponse["geoSeed"] })
     ["postal_codes", geoSeed.postalCodes],
   ];
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 14, display: "flex", flexDirection: "column", gap: 8, width: 352 }}>
+    <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 14, display: "flex", flexDirection: "column", gap: 8, width: "min(352px, 100%)", boxSizing: "border-box" }}>
       {rows.map(([label, count]) => (
         <div key={label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{label}</span>
@@ -176,7 +201,7 @@ function VersionPanel({ version }: { version: SystemHealthResponse["version"] })
     ["Playwright", version.playwright],
   ];
   return (
-    <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 14, display: "flex", flexDirection: "column", gap: 6, width: 352 }}>
+    <div style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 14, display: "flex", flexDirection: "column", gap: 6, width: "min(352px, 100%)", boxSizing: "border-box" }}>
       {rows.map(([label, value]) => (
         <div key={label} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
           <span style={{ fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.ink60 }}>{label}</span>
@@ -220,11 +245,23 @@ export default function System() {
 
   return (
     <div>
-      <div className="neo-responsive-header" style={{ marginBottom: 24 }}>
-        <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 24, color: color.ink }}>SYSTEM HEALTH</h1>
-        <p style={{ margin: "4px 0 0", fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink60 }}>
-          The honest version of a status page, for the operator running the box.
-        </p>
+      <div className="neo-responsive-header" style={{ marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 28, color: color.ink }}>SYSTEM HEALTH</h1>
+          <p style={{ margin: "4px 0 0", fontFamily: font.body, fontWeight: 500, fontSize: 13.5, color: color.ink60 }}>
+            Live infrastructure status, queue definitions, and worker availability.
+          </p>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          {query.dataUpdatedAt > 0 && (
+            <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
+              Last checked {new Date(query.dataUpdatedAt).toLocaleTimeString()}
+            </span>
+          )}
+          <NeoButton variant="secondary" size="sm" loading={query.isFetching} onClick={() => query.refetch()}>
+            Refresh
+          </NeoButton>
+        </div>
       </div>
 
       {query.isLoading && <TilesSkeleton />}
@@ -247,9 +284,9 @@ export default function System() {
 
       {data && (
         <>
-          <div className="neo-responsive-stats" style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 24, maxWidth: 1020 }}>
-            {COMPONENT_LABELS.map(([key, label]) => (
-              <ComponentTile key={key} label={label} status={data.components[key]} />
+          <div className="neo-responsive-stats" style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 24, maxWidth: 1126 }}>
+            {COMPONENT_LABELS.map(([key, label, impact]) => (
+              <ComponentTile key={key} label={label} impact={impact} status={data.components[key]} />
             ))}
           </div>
 
@@ -260,8 +297,8 @@ export default function System() {
               <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink60, textAlign: "center", maxWidth: 420 }}>
                 Queue depth, worker activity, and geo seed status will appear once jobs start running.
               </p>
-              <NeoButton variant="primary" onClick={() => (window.location.href = "/jobs/new")}>
-                Start a job
+              <NeoButton variant="primary" onClick={() => (window.location.href = "/scraper")}>
+                Open Scraper
               </NeoButton>
             </div>
           ) : (
@@ -269,11 +306,11 @@ export default function System() {
               <p style={{ margin: "0 0 12px", fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", color: color.ink }}>
                 QUEUE DEPTH
               </p>
-              <div className="neo-responsive-stats" style={{ display: "flex", gap: 14, marginBottom: 24, maxWidth: 1020 }}>
-                <StatTile label="Queued" value={data.queueDepth.queued} />
-                <StatTile label="Dispatched" value={data.queueDepth.dispatched} />
-                <StatTile label="Running" value={data.queueDepth.running} />
-                <StatTile label="Waiting" value={data.queueDepth.waiting} />
+              <div className="neo-responsive-stats" style={{ display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 24, maxWidth: 1126 }}>
+                <StatTile label="Queued" value={data.queueDepth.queued} description={QUEUE_DESCRIPTIONS.Queued} />
+                <StatTile label="Dispatched" value={data.queueDepth.dispatched} description={QUEUE_DESCRIPTIONS.Dispatched} />
+                <StatTile label="Running" value={data.queueDepth.running} description={QUEUE_DESCRIPTIONS.Running} />
+                <StatTile label="Waiting" value={data.queueDepth.waiting} description={QUEUE_DESCRIPTIONS.Waiting} />
               </div>
 
               <div className="neo-responsive-row" style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>

@@ -44,43 +44,50 @@ function SectionShell({
   title,
   danger,
   headerRight,
+  defaultOpen = true,
   children,
 }: {
   title: string;
   danger?: boolean;
   headerRight?: React.ReactNode;
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div
+    <details
+      open={defaultOpen}
       style={{
         background: color.white,
         border: `3px solid ${danger ? color.pink : color.ink}`,
-        marginBottom: 24,
+        marginBottom: 20,
         maxWidth: 1126,
       }}
     >
-      <div
+      <summary
         style={{
           background: danger ? color.pink : color.sand,
-          color: color.ink,
-          padding: "14px 16px",
+          color: danger ? color.onAccent : color.ink,
+          padding: "12px 16px",
+          minHeight: 44,
+          boxSizing: "border-box",
           display: "flex",
           alignItems: "center",
           gap: 8,
+          cursor: "pointer",
+          listStyle: "none",
         }}
       >
-        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12 }}>▾</span>
+        <span aria-hidden="true" style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12 }}>▾</span>
         <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 15, letterSpacing: "0.15px" }}>
           {title}
         </span>
         <div style={{ flex: 1 }} />
         {headerRight}
-      </div>
+      </summary>
       <div style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 16 }}>
         {children}
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -119,7 +126,7 @@ function NumberField({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 0 }}>
-      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>
+      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>
         {label}
       </span>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -149,7 +156,7 @@ function NumberField({
         {suffix && <span style={{ fontFamily: font.body, fontSize: 12, color: color.ink60 }}>{suffix}</span>}
       </div>
       {help && (
-        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
+        <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
           {help}
         </span>
       )}
@@ -184,10 +191,10 @@ function NeoSwitch({ checked, onChange, disabled }: { checked: boolean; onChange
           left: checked ? 21 : 1,
           width: 16,
           height: 16,
-          background: color.ink,
-          border: `3px solid ${color.ink}`,
+          background: checked ? color.onAccent : color.ink,
+          border: `3px solid ${checked ? color.onAccent : color.ink}`,
           boxSizing: "border-box",
-          transition: "left 0.1s",
+          transition: "left 100ms linear",
         }}
       />
     </button>
@@ -264,10 +271,10 @@ function WeightTable({
     <div style={{ border: `3px solid ${color.ink}`, width: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", background: color.sand, borderBottom: `3px solid ${color.ink}`, height: 32 }}>
         <div style={{ display: "flex", alignItems: "center", padding: "0 12px", flex: "1 1 0", minWidth: 0 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>SIGNAL</span>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.21px", color: color.ink }}>SIGNAL</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", padding: "0 12px", width: 140, flexShrink: 0 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.21px", color: color.ink }}>WEIGHT</span>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.21px", color: color.ink }}>WEIGHT</span>
         </div>
       </div>
       {SIGNAL_LABELS.map(([signal, label]) => (
@@ -338,11 +345,11 @@ function PurgeResultsModal({ onCancel, onConfirm, pending }: { onCancel: () => v
   const [typed, setTyped] = useState("");
   const confirmed = typed.trim().toUpperCase() === "PURGE";
   return (
-    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
-      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 440 }}>
-        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
+      <div className="neo-modal-enter" style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 440 }}>
+        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.onAccent, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>Purge all results</span>
-          <button type="button" aria-label="Close modal" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.onAccent, cursor: "pointer", fontSize: 14, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink }}>
@@ -372,11 +379,11 @@ function ResetSettingsModal({ onCancel, onConfirm, pending }: { onCancel: () => 
   const [typed, setTyped] = useState("");
   const confirmed = typed.trim().toUpperCase() === "RESET";
   return (
-    <div style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
-      <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 440 }}>
-        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.white, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div className="neo-scrim-enter" style={{ position: "fixed", inset: 0, background: "var(--scrim)", display: "grid", placeItems: "center", zIndex: 1000 }}>
+      <div className="neo-modal-enter" style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 440 }}>
+        <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.pink, color: color.onAccent, padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 14, letterSpacing: "0.28px", textTransform: "uppercase" }}>Reset settings</span>
-          <button type="button" aria-label="Close modal" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.white, cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button type="button" aria-label="Close modal" onClick={onCancel} style={{ border: "none", background: "transparent", color: color.onAccent, cursor: "pointer", fontSize: 14, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}>✕</button>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink }}>
@@ -755,7 +762,7 @@ export default function Settings() {
                 <div style={{ flex: 1 }} />
                 <span style={{ fontFamily: font.mono, fontSize: 14, color: color.ink }}>{computePreviewScore(weights, sample.signals)}</span>
               </div>
-              <span style={{ fontFamily: font.mono, fontSize: 10, color: color.ink60 }}>{sample.reasons}</span>
+              <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>{sample.reasons}</span>
             </div>
           ))}
         </div>
@@ -838,8 +845,9 @@ function Header() {
 }
 
 function Chip({ label, bg }: { label: string; bg: string }) {
+  const isAccent = bg !== color.sand && bg !== color.white;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", padding: "3px 8px", border: `2px solid ${color.ink}`, background: bg, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, color: color.ink }}>
+    <span style={{ display: "inline-flex", alignItems: "center", padding: "3px 8px", border: `2px solid ${color.ink}`, background: bg, fontFamily: font.body, fontWeight: 700, fontSize: 11, color: isAccent ? color.onAccent : color.ink }}>
       {label}
     </span>
   );
