@@ -54,24 +54,24 @@ function lastActivityCaption(card: IntegrationCard): string {
 }
 
 function IntegrationStateChip({ status }: { status: IntegrationCard["status"] }) {
-  const connected = status === "connected";
+  if (status !== "connected") return null;
   return (
     <span
       style={{
         display: "inline-flex",
         alignItems: "center",
-        height: 20,
-        padding: "3px 8px",
+        height: 22,
+        padding: "0 8px",
         border: `2px solid ${color.ink}`,
-        background: connected ? color.green : color.sand,
+        background: color.green,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: 9.5,
-        color: color.ink,
+        fontSize: 11,
+        color: color.onAccent,
         whiteSpace: "nowrap",
       }}
     >
-      {connected ? "✓ CONNECTED" : "• NOT CONNECTED"}
+      ✓ CONNECTED
     </span>
   );
 }
@@ -160,7 +160,7 @@ function IntegrationCardTile({
               </NeoButton>
             ) : (
               <NeoButton
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 aria-label={`Connect ${PROVIDER_LABEL[card.provider]}`}
                 loading={connectOAuth.isPending}
@@ -172,7 +172,8 @@ function IntegrationCardTile({
           </div>
         ) : (
           <NeoButton
-            variant="ghost"
+            variant="secondary"
+            size="sm"
             aria-label={`${card.status === "connected" ? "Configure" : "Connect"} ${PROVIDER_LABEL[card.provider]}`}
             onClick={() => onConfigure(card.provider)}
           >
@@ -185,13 +186,13 @@ function IntegrationCardTile({
             id={`integration-unavail-${card.provider}`}
             style={{ fontFamily: font.body, fontSize: 11, color: color.ink60 }}
           >
-            Not available yet — no API credentials configured.
+            Coming soon
           </span>
           <NeoButton
-            variant="primary"
+            variant="secondary"
             size="sm"
             disabled
-            aria-label={`Connect ${PROVIDER_LABEL[card.provider]} (unavailable)`}
+            aria-label={`Connect ${PROVIDER_LABEL[card.provider]} (coming soon)`}
             aria-describedby={`integration-unavail-${card.provider}`}
           >
             Connect
@@ -373,7 +374,7 @@ function WebhookConfigPanel() {
 
       <div className="neo-responsive-fill" style={{ background: color.white, border: `3px solid ${color.ink}`, padding: 20, width: 700, display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
+          <label style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", color: color.ink, textTransform: "uppercase" }}>
             Endpoint URL
           </label>
           <input
@@ -382,7 +383,7 @@ function WebhookConfigPanel() {
             placeholder="https://hooks.example.com/mapscrape"
             style={{ height: 40, padding: "0 12px", border: `3px solid ${color.ink}`, fontFamily: font.body, fontSize: 13, color: color.ink }}
           />
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", color: color.ink60, textTransform: "uppercase" }}>
+          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", color: color.ink60, textTransform: "uppercase" }}>
             Must be HTTPS. We sign every payload with your secret below.
           </p>
         </div>

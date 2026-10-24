@@ -100,7 +100,7 @@ function StatusChip({ delivery }: { delivery: WebhookDelivery }) {
 function CodeBlock({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ marginBottom: 10 }}>
-      <p style={{ margin: "0 0 4px", fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.3px", color: color.ink60, textTransform: "uppercase" }}>
+      <p style={{ margin: "0 0 4px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3px", color: color.ink60, textTransform: "uppercase" }}>
         {label}
       </p>
       <pre
@@ -198,15 +198,15 @@ export default function WebhookDeliveryLog() {
 
       {backingOff && log.endpointStatus.kind === "backing_off" && (
         <div style={{ background: color.orange, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, display: "flex", gap: 8, alignItems: "center" }}>
-          <InlineWarning tone="ink" fontSize={13} fontWeight={700}>
+          <InlineWarning tone="onAccent" fontSize={13} fontWeight={700}>
             Endpoint has failed {log.endpointStatus.consecutiveFailures} consecutive deliveries. Backing off — next retry in {formatRetryCountdown(log.endpointStatus.nextRetrySeconds)}.
           </InlineWarning>
         </div>
       )}
 
       {disabled && log.endpointStatus.kind === "disabled" && (
-        <div style={{ background: color.pink, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
-          <InlineWarning tone="ink" fontSize={13} fontWeight={700}>
+        <div style={{ background: color.pink, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+          <InlineWarning tone="onAccent" fontSize={13} fontWeight={700}>
             This webhook was auto-disabled after {log.endpointStatus.reason ?? "sustained failures"}. No further deliveries will be sent.
           </InlineWarning>
           <NeoButton variant="secondary" size="sm" loading={reEnable.isPending} onClick={() => reEnable.mutate()}>
@@ -244,7 +244,7 @@ export default function WebhookDeliveryLog() {
               <thead>
                 <tr style={{ background: color.sand }}>
                   {["TIMESTAMP", "EVENT", "STATUS", "ATTEMPT", "DURATION", "ACTIONS"].map((h) => (
-                    <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.315px", color: color.ink }}>
+                    <th key={h} scope="col" style={{ textAlign: "left", padding: "10px 12px", fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.315px", color: color.ink }}>
                       {h}
                     </th>
                   ))}
