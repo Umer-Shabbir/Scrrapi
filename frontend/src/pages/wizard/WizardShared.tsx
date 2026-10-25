@@ -7,11 +7,11 @@
 // hardcoded snapshots with no visible formula -- so these are a transparent,
 // documented client-side estimate, not a precise simulation.
 
-import { color, font } from "../../theme/neobrutalist";
+import { color, font, textColor } from "../../theme/neobrutalist";
 import NeoButton from "../../components/neo/NeoButton";
 import InlineWarning from "../../components/neo/InlineWarning";
 
-export const STEPS = ["Keywords", "Areas", "Enrichment", "Review & Schedule"] as const;
+export const STEPS = ["Keywords", "Areas", "Enrichment", "Review & Run"] as const;
 export type StepIndex = 0 | 1 | 2 | 3;
 
 // Estimate constants. Deliberately simple and named so the assumption is
@@ -60,50 +60,84 @@ export function formatBandwidth(mb: number): string {
   return `${(mb / 1024).toFixed(1)} GB`;
 }
 
-export function Stepper({ current }: { current: StepIndex }) {
+export function Stepper({ current, onStepClick }: { current: StepIndex; onStepClick?: (step: StepIndex) => void }) {
+  const pct = ((current + 1) / STEPS.length) * 100;
   return (
-    <div style={{ display: "flex", alignItems: "center", width: "100%", marginBottom: 24 }}>
-      {STEPS.map((label, i) => {
-        const state = i < current ? "done" : i === current ? "current" : "upcoming";
-        return (
-          <div key={label} style={{ display: "flex", alignItems: "center", flex: i === STEPS.length - 1 ? "0 0 auto" : 1 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div
+    <div style={{ width: "100%", marginBottom: 24 }}>
+      {/* Desktop/tablet horizontal stepper */}
+      <div className="neo-wizard-stepper-desktop" style={{ display: "flex", alignItems: "center", width: "100%", flexWrap: "wrap", gap: "8px 0" }}>
+        {STEPS.map((label, i) => {
+          const state = i < current ? "done" : i === current ? "current" : "upcoming";
+          const clickable = !!onStepClick;
+          return (
+            <div key={label} style={{ display: "flex", alignItems: "center", flex: i === STEPS.length - 1 ? "0 0 auto" : 1, minWidth: 0 }}>
+              <button
+                type="button"
+                onClick={clickable ? () => onStepClick(i as StepIndex) : undefined}
+                disabled={!clickable}
+                aria-current={state === "current" ? "step" : undefined}
                 style={{
-                  width: 24,
-                  height: 24,
-                  display: "grid",
-                  placeItems: "center",
-                  border: `3px solid ${color.ink}`,
-                  background: state === "done" ? color.green : state === "current" ? color.yellow : color.sand,
-                  boxShadow: state === "current" ? `3px 3px 0px 0px ${color.ink}` : "none",
-                  fontFamily: font.body,
-                  fontWeight: 700,
-                  fontSize: 12,
-                  color: color.ink,
-                  flexShrink: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  cursor: clickable ? "pointer" : "default",
                 }}
               >
-                {state === "done" ? "✓" : i + 1}
-              </div>
-              <span
-                style={{
-                  fontFamily: font.body,
-                  fontWeight: 700,
-                  fontSize: 11,
-                  letterSpacing: "0.33px",
-                  textTransform: "uppercase",
-                  color: state === "upcoming" ? color.ink60 : color.ink,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {label}
-              </span>
+                <div
+                  style={{
+                    width: 24,
+                    height: 24,
+                    display: "grid",
+                    placeItems: "center",
+                    border: `3px solid ${color.ink}`,
+                    background: state === "done" ? color.green : state === "current" ? color.yellow : color.sand,
+                    boxShadow: state === "current" ? `3px 3px 0px 0px ${color.ink}` : "none",
+                    fontFamily: font.body,
+                    fontWeight: 700,
+                    fontSize: 12,
+                    color: state === "upcoming" ? color.ink : color.onAccent,
+                    flexShrink: 0,
+                  }}
+                >
+                  {state === "done" ? "✓" : i + 1}
+                </div>
+                <span
+                  style={{
+                    fontFamily: font.body,
+                    fontWeight: 700,
+                    fontSize: 11,
+                    letterSpacing: "0.33px",
+                    textTransform: "uppercase",
+                    color: state === "upcoming" ? color.ink60 : color.ink,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {label}
+                </span>
+              </button>
+              {i < STEPS.length - 1 && <div style={{ flex: 1, height: 2, background: color.rule, margin: "0 12px", minWidth: 12 }} />}
             </div>
-            {i < STEPS.length - 1 && <div style={{ flex: 1, height: 2, background: color.rule, margin: "0 12px" }} />}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+
+      {/* Mobile compact stepper (T4: avoids horizontal overflow at 390px) */}
+      <div className="neo-wizard-stepper-mobile" style={{ display: "none", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, textTransform: "uppercase", color: color.ink }}>
+            Step {current + 1} of {STEPS.length} — {STEPS[current]}
+          </span>
+          <span style={{ fontFamily: font.mono, fontWeight: 700, fontSize: 11, color: color.ink60, fontVariantNumeric: "tabular-nums" }}>
+            {Math.round(pct)}%
+          </span>
+        </div>
+        <div style={{ height: 10, border: `2px solid ${color.ink}`, background: color.sand, overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${pct}%`, background: color.yellow, transition: "width 300ms linear" }} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -122,7 +156,7 @@ export function StepPanel({ title, copy, children }: { title: string; copy: stri
 
 export function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>
+    <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>
       {children}
     </p>
   );
@@ -130,7 +164,7 @@ export function FieldLabel({ children }: { children: React.ReactNode }) {
 
 export function HelpText({ children, error }: { children: React.ReactNode; error?: boolean }) {
   return (
-    <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: error ? color.pink : color.ink60 }}>
+    <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: error ? color.pink : color.ink60 }}>
       {children}
     </p>
   );
@@ -188,11 +222,12 @@ export function CostPanel({
   return (
     <div
       style={{
-        width: 360,
+        width: "min(360px, 100%)",
+        boxSizing: "border-box",
         flexShrink: 0,
         background: color.white,
         border: `3px solid ${color.ink}`,
-        boxShadow: "6px 6px 0px 0px black",
+        boxShadow: `6px 6px 0px 0px ${color.ink}`,
         padding: 20,
         display: "flex",
         flexDirection: "column",
@@ -219,10 +254,10 @@ export function CostPanel({
 function CostRow({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
   return (
     <div>
-      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.42px", textTransform: "uppercase", color: color.ink60 }}>
+      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.42px", textTransform: "uppercase", color: color.ink60 }}>
         {label}
       </p>
-      <p style={{ margin: 0, fontFamily: font.head, fontSize: 22, color: danger ? color.pink : color.ink }}>{value}</p>
+      <p style={{ margin: 0, fontFamily: font.head, fontSize: 22, color: danger ? textColor.pink : color.ink, fontVariantNumeric: "tabular-nums" }}>{value}</p>
     </div>
   );
 }
@@ -233,6 +268,7 @@ export function WizardFooter({
   backDisabled,
   nextLabel,
   nextDisabled,
+  disabledReason,
   nextLoading,
 }: {
   onBack?: () => void;
@@ -240,16 +276,24 @@ export function WizardFooter({
   backDisabled?: boolean;
   nextLabel: string;
   nextDisabled?: boolean;
+  disabledReason?: string;
   nextLoading?: boolean;
 }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", borderTop: `2px solid ${color.rule}`, paddingTop: 16, marginTop: 24 }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, borderTop: `2px solid ${color.rule}`, paddingTop: 16, marginTop: 24 }}>
       <NeoButton variant="secondary" onClick={onBack} disabled={backDisabled}>
         Back
       </NeoButton>
-      <NeoButton variant="primary" onClick={onNext} disabled={nextDisabled} loading={nextLoading}>
-        {nextLabel}
-      </NeoButton>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, justifyContent: "flex-end" }}>
+        {nextDisabled && disabledReason && (
+          <span role="status" style={{ fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
+            {disabledReason}
+          </span>
+        )}
+        <NeoButton variant="primary" onClick={onNext} disabled={nextDisabled} loading={nextLoading}>
+          {nextLabel}
+        </NeoButton>
+      </div>
     </div>
   );
 }

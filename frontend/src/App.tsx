@@ -5,13 +5,10 @@ import Account from "./pages/Account";
 import ApiKeys from "./pages/ApiKeys";
 import AuditLog from "./pages/AuditLog";
 import System from "./pages/System";
-import Categories from "./pages/Categories";
 import Dashboard from "./pages/Dashboard";
 import ExportPage from "./pages/Export";
 import Integrations from "./pages/Integrations";
-import JobWizard from "./pages/JobWizard";
 import LeadSets from "./pages/LeadSets";
-import Locations from "./pages/Locations";
 import Login from "./pages/Login";
 import AutomationEditor from "./pages/marketing/AutomationEditor";
 import EmailAccounts from "./pages/marketing/EmailAccounts";
@@ -26,6 +23,7 @@ import Proxies from "./pages/Proxies";
 import Results from "./pages/Results";
 import ScheduleDetail from "./pages/ScheduleDetail";
 import Schedules from "./pages/Schedules";
+import Scraper from "./pages/Scraper";
 import Settings from "./pages/Settings";
 import Suppression from "./pages/Suppression";
 import Team from "./pages/Team";
@@ -56,9 +54,10 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
-        <Route path="/jobs/new" element={<JobWizard />} />
-        <Route path="/categories" element={<Categories />} />
-        <Route path="/locations" element={<Locations />} />
+        <Route path="/scraper" element={<Scraper />} />
+        <Route path="/jobs/new" element={<Navigate to="/scraper" replace />} />
+        <Route path="/categories" element={<Navigate to="/scraper" replace />} />
+        <Route path="/locations" element={<Navigate to="/scraper" replace />} />
         <Route path="/templates" element={<Templates />} />
         <Route path="/schedules" element={<Schedules />} />
         <Route path="/schedules/:id" element={<ScheduleDetail />} />
