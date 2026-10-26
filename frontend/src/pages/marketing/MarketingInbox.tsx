@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import MarkEmailReadIcon from "@mui/icons-material/MarkEmailRead";
 import SendIcon from "@mui/icons-material/Send";
@@ -21,6 +22,7 @@ const inputStyle: React.CSSProperties = {
 
 export default function MarketingInbox() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [channel, setChannel] = useState<"" | "email" | "whatsapp">("");
   const [search, setSearch] = useState("");
@@ -90,6 +92,7 @@ export default function MarketingInbox() {
                   display: "inline-block",
                   border: `3px solid ${color.ink}`,
                   background: color.yellow,
+                  color: color.onAccent,
                   padding: "2px 10px",
                   fontSize: 16,
                   verticalAlign: "middle",
@@ -108,16 +111,17 @@ export default function MarketingInbox() {
           style={{
             border: `3px solid ${color.ink}`,
             background: banner.kind === "ok" ? color.green : color.pink,
+            color: color.onAccent,
             padding: "8px 14px",
             fontFamily: font.body,
             fontWeight: 700,
-            fontSize: 13,
+            fontSize: 13.5,
             display: "flex",
             justifyContent: "space-between",
           }}
         >
           <span>{banner.text}</span>
-          <button type="button" aria-label="Dismiss notification" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.onAccent, padding: 4, minWidth: 28, minHeight: 28, display: "grid", placeItems: "center" }}>
             ✕
           </button>
         </div>
@@ -128,35 +132,42 @@ export default function MarketingInbox() {
         <div className="neo-responsive-fill" style={{ width: 340, flexShrink: 0, border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <input
             value={search}
+            disabled={items.length === 0 && !search && !unreadOnly && !channel}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search replies..."
             aria-label="Search replies"
-            style={{ ...inputStyle, padding: "6px 10px" }}
+            style={{ ...inputStyle, padding: "6px 10px", opacity: items.length === 0 && !search && !unreadOnly && !channel ? 0.55 : 1 }}
           />
           <div style={{ display: "flex", gap: 4 }}>
-            {(["", "email", "whatsapp"] as const).map((ch) => (
+            {(["", "email", "whatsapp"] as const).map((ch) => {
+              const noFiltersActive = items.length === 0 && !search && !unreadOnly && !channel;
+              return (
               <button
                 key={ch || "all"}
                 type="button"
+                disabled={noFiltersActive}
                 onClick={() => setChannel(ch)}
                 style={{
+                  minHeight: 28,
                   border: `2px solid ${color.ink}`,
                   background: channel === ch ? (ch === "whatsapp" ? "#4ade80" : color.yellow) : color.white,
                   color: channel === ch ? color.onAccent : color.ink,
                   padding: "3px 8px",
                   fontFamily: font.mono,
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor: noFiltersActive ? "default" : "pointer",
+                  opacity: noFiltersActive ? 0.55 : 1,
                   textTransform: "uppercase",
                 }}
               >
                 {ch || "All"}
               </button>
-            ))}
+              );
+            })}
           </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: font.body, fontSize: 12, cursor: "pointer" }}>
-            <input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: font.body, fontSize: 12, cursor: items.length === 0 && !search && !unreadOnly && !channel ? "default" : "pointer", opacity: items.length === 0 && !search && !unreadOnly && !channel ? 0.55 : 1 }}>
+            <input type="checkbox" checked={unreadOnly} disabled={items.length === 0 && !search && !unreadOnly && !channel} onChange={(e) => setUnreadOnly(e.target.checked)} />
             Unread only
           </label>
           {isLoading ? (
@@ -165,8 +176,8 @@ export default function MarketingInbox() {
               <SkeletonCard height={72} />
             </>
           ) : items.length === 0 ? (
-            <div style={{ padding: 20, textAlign: "center", fontFamily: font.body, fontSize: 12.5, color: color.ink60 }}>
-              No replies detected yet. Gmail API &amp; IMAP pollers automatically pull lead replies here.
+            <div style={{ padding: 14, textAlign: "center", fontFamily: font.body, fontSize: 12, color: color.ink60 }}>
+              {search || unreadOnly || channel ? "No matching replies." : "Inbox is empty."}
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: "65vh", overflowY: "auto" }}>
@@ -181,6 +192,7 @@ export default function MarketingInbox() {
                     style={{
                       border: `2.5px solid ${color.ink}`,
                       background: active ? color.yellow : unread ? "var(--tint-unread)" : color.bg,
+                      color: active ? color.onAccent : color.ink,
                       padding: "8px 10px",
                       textAlign: "left",
                       cursor: "pointer",
@@ -191,11 +203,11 @@ export default function MarketingInbox() {
                         {unread ? "● " : ""}
                         {item.leadName || item.senderEmail}
                       </strong>
-                      <span style={{ fontFamily: font.mono, fontSize: 9.5, color: active ? "rgba(17,17,17,0.72)" : color.ink60 }}>
+                      <span style={{ fontFamily: font.mono, fontSize: 11, color: active ? "rgba(17,17,17,0.72)" : color.ink60 }}>
                         {new Date(item.receivedAt + "Z").toLocaleDateString()}
                       </span>
                     </div>
-                    <div style={{ fontFamily: font.mono, fontSize: 10.5, color: active ? "rgba(17,17,17,0.72)" : color.ink60, display: "flex", gap: 6, alignItems: "center" }}>
+                    <div style={{ fontFamily: font.mono, fontSize: 11, color: active ? "rgba(17,17,17,0.72)" : color.ink60, display: "flex", gap: 6, alignItems: "center" }}>
                       {item.channel === "whatsapp" && (
                         <span
                           style={{
@@ -203,7 +215,7 @@ export default function MarketingInbox() {
                             background: "#4ade80",
                             color: color.onAccent,
                             padding: "0 4px",
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: 700,
                           }}
                         >
@@ -225,10 +237,17 @@ export default function MarketingInbox() {
         {/* Right Thread */}
         <div style={{ flex: 1, minWidth: 0, border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
           {!selected ? (
-            <div style={{ padding: 48, textAlign: "center", fontFamily: font.body, fontSize: 13.5, color: color.ink60 }}>
-              {items.length === 0
-                ? "No replies to display yet. Replies from your connected email accounts will appear here automatically."
-                : "Select a reply on the left to view the full email thread and respond."}
+            <div style={{ padding: 48, textAlign: "center", fontFamily: font.body, fontSize: 13.5, color: color.ink60, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+              <span>
+                {items.length === 0
+                  ? "Replies from connected email and WhatsApp accounts appear here automatically once outreach receives responses."
+                  : "Select a reply on the left to view the full thread and respond."}
+              </span>
+              {items.length === 0 && (
+                <NeoButton size="sm" variant="primary" onClick={() => navigate("/automations/accounts")}>
+                  Connect Email Account
+                </NeoButton>
+              )}
             </div>
           ) : (
             <>
@@ -256,10 +275,11 @@ export default function MarketingInbox() {
                     style={{
                       border: `2px solid ${color.ink}`,
                       background: m.direction === "inbound" ? color.green : color.bg,
+                      color: m.direction === "inbound" ? color.onAccent : color.ink,
                       padding: 10,
                     }}
                   >
-                    <div style={{ fontFamily: font.mono, fontSize: 10, fontWeight: 700, color: color.ink60 }}>
+                    <div style={{ fontFamily: font.mono, fontSize: 11, fontWeight: 700, color: m.direction === "inbound" ? color.onAccentMuted : color.ink60 }}>
                       {m.direction.toUpperCase()} · {m.senderEmail} · {new Date(m.sentAt + "Z").toLocaleString()}
                     </div>
                     <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, marginTop: 3 }}>

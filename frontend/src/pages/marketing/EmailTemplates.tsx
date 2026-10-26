@@ -132,7 +132,7 @@ export default function EmailTemplates() {
         </div>
         <NeoButton onClick={startNew}>
           <AddIcon sx={{ fontSize: 18, mr: 0.5 }} />
-          New Template
+          New Email Template
         </NeoButton>
       </div>
 
@@ -185,14 +185,14 @@ export default function EmailTemplates() {
                       cursor: "pointer",
                     }}
                   >
-                    <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: color.ink }}>
+                    <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13.5, color: active ? color.onAccent : color.ink }}>
                       {t.name}
                     </div>
                     <div
                       style={{
                         fontFamily: font.mono,
                         fontSize: 11,
-                        color: color.ink60,
+                        color: active ? color.onAccentMuted : color.ink60,
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
@@ -238,7 +238,7 @@ export default function EmailTemplates() {
             </div>
           ) : (
             <>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
                 <div>
                   <label style={{ display: "block", fontFamily: font.body, fontWeight: 700, fontSize: 11, textTransform: "uppercase", marginBottom: 4 }}>
                     Template Name
@@ -273,7 +273,7 @@ export default function EmailTemplates() {
                 <div style={{ fontFamily: font.body, fontSize: 12.5, fontWeight: 700, color: color.ink60 }}>
                   {notice ?? ""}
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", width: "100%", justifyContent: "flex-end" }}>
                   {selected && (
                     <>
                       <NeoButton

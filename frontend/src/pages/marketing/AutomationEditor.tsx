@@ -122,6 +122,36 @@ function defaultDataForType(type: AutomationNodeType): AutomationNodeData {
       };
     case "send_gmail":
       return { label: "Send Gmail", subject: "", bodyText: "", bodyHtml: "", replyInThread: false };
+    case "facebook_scraper":
+      return {
+        label: "Facebook Scraper",
+        socialAccountIds: [],
+        autoBackfillContacts: true,
+        overwrite: false,
+        skipIfScrapedWithinDays: 30,
+        extractPosts: false,
+        onSessionError: "pause_wait",
+      };
+    case "instagram_scraper":
+      return {
+        label: "Instagram Scraper",
+        socialAccountIds: [],
+        autoBackfillContacts: true,
+        overwrite: false,
+        skipIfScrapedWithinDays: 30,
+        extractPosts: false,
+        onSessionError: "pause_wait",
+      };
+    case "linkedin_scraper":
+      return {
+        label: "LinkedIn Scraper",
+        socialAccountIds: [],
+        autoBackfillContacts: true,
+        overwrite: false,
+        skipIfScrapedWithinDays: 30,
+        extractPosts: false,
+        onSessionError: "pause_wait",
+      };
     case "send_smtp":
       return { label: "Send SMTP", subject: "", bodyText: "", bodyHtml: "", replyInThread: false };
     case "delay":
@@ -298,9 +328,9 @@ function DisconnectableEdge({
                   padding: "1px 5px",
                   fontFamily: font.mono,
                   fontWeight: 700,
-                  fontSize: 10,
+                  fontSize: 11,
                   lineHeight: "14px",
-                  color: active ? color.ink : baseStroke,
+                  color: hasQueue ? color.onAccent : active ? color.ink : baseStroke,
                   whiteSpace: "nowrap",
                 }}
               >
@@ -317,17 +347,17 @@ function DisconnectableEdge({
                   data.onDelete?.(id);
                 }}
                 style={{
-                  width: 18,
-                  height: 18,
+                  width: 24,
+                  height: 24,
                   padding: 0,
                   display: "inline-grid",
                   placeItems: "center",
                   background: color.pink,
-                  color: color.ink,
+                  color: color.onAccent,
                   border: `2px solid ${color.ink}`,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10,
+                  fontSize: 11,
                   lineHeight: 1,
                   cursor: "pointer",
                   boxShadow: `2px 2px 0px ${color.ink}`,
@@ -462,6 +492,10 @@ function EditorInner() {
     queryKey: ["marketing-accounts"],
     queryFn: marketingApi.listAccounts,
   });
+  const { data: socialAccountsData } = useQuery({
+    queryKey: ["marketing-social-accounts"],
+    queryFn: () => marketingApi.listSocialAccounts(),
+  });
   const { data: templatesData } = useQuery({
     queryKey: ["marketing-templates"],
     queryFn: marketingApi.listTemplates,
@@ -477,6 +511,7 @@ function EditorInner() {
   });
 
   const accounts = useMemo(() => accountsData?.items ?? [], [accountsData]);
+  const socialAccounts = useMemo(() => socialAccountsData?.items ?? [], [socialAccountsData]);
   const templates = useMemo(() => templatesData?.items ?? [], [templatesData]);
   const leadSets = useMemo(() => leadSetsData?.items ?? [], [leadSetsData]);
 
@@ -520,12 +555,17 @@ function EditorInner() {
 
   const displayNodes: Node[] = useMemo(() => {
     const accMap = new Map(accounts.map((a) => [a.id, a.label]));
+    const socAccMap = new Map(socialAccounts.map((a) => [a.id, a.label]));
     const lsMap = new Map(leadSets.map((l) => [l.id, l.name]));
     const lsObj = leadSets.find((l) => l.id === leadSetId);
     const nodeCounts = automation?.stats?.nodeCounts ?? {};
     const nodeRuntime = automation?.nodeRuntime ?? {};
     return nodes.map((n) => {
       const base = n.data as RenderNodeData;
+      const isSocialScraper =
+        n.type === "facebook_scraper" ||
+        n.type === "instagram_scraper" ||
+        n.type === "linkedin_scraper";
       return {
         ...n,
         data: {
@@ -534,6 +574,13 @@ function EditorInner() {
           _hasError: errorNodeIds.has(n.id),
           _runtime: nodeRuntime[n.id],
           _accountLabel: (() => {
+            if (isSocialScraper) {
+              const firstSocId =
+                Array.isArray(base.socialAccountIds) && base.socialAccountIds.length > 0
+                  ? String(base.socialAccountIds[0])
+                  : "";
+              return firstSocId ? socAccMap.get(firstSocId) : undefined;
+            }
             const firstId =
               Array.isArray(base.accountIds) && base.accountIds.length > 0
                 ? String(base.accountIds[0])
@@ -547,7 +594,7 @@ function EditorInner() {
         },
       };
     });
-  }, [nodes, accounts, leadSets, leadSetId, automation?.stats?.nodeCounts, automation?.nodeRuntime, errorNodeIds]);
+  }, [nodes, accounts, socialAccounts, leadSets, leadSetId, automation?.stats?.nodeCounts, automation?.nodeRuntime, errorNodeIds]);
 
   const deleteEdge = useCallback(
     (edgeId: string) => {
@@ -979,7 +1026,7 @@ function EditorInner() {
       color: fg,
       fontFamily: font.body,
       fontWeight: 700,
-      fontSize: 10.5,
+      fontSize: 11,
       letterSpacing: "0.3px",
       textTransform: "uppercase",
       cursor: opts?.disabled ? "default" : "pointer",
@@ -1084,7 +1131,7 @@ function EditorInner() {
                 color: statusColor,
                 fontFamily: font.body,
                 fontWeight: 700,
-                fontSize: 10.5,
+                fontSize: 11,
                 lineHeight: 1,
                 letterSpacing: "0.45px",
                 textTransform: "uppercase",
@@ -1134,7 +1181,7 @@ function EditorInner() {
                   color: active ? color.ink : color.ink60,
                   fontFamily: font.body,
                   fontWeight: 700,
-                  fontSize: 10.5,
+                  fontSize: 11,
                   lineHeight: 1,
                   letterSpacing: "0.45px",
                   textTransform: "uppercase",
@@ -1295,14 +1342,15 @@ function EditorInner() {
             fontFamily: font.body,
             fontWeight: 700,
             fontSize: 12,
-            color: color.ink,
+            color: color.onAccent,
           }}
         >
           <span>{banner.text}</span>
           <button
             type="button"
+            aria-label="Dismiss notification"
             onClick={() => setBanner(null)}
-            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700 }}
+            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.onAccent, minWidth: 28, minHeight: 28, display: "grid", placeItems: "center" }}
           >
             ✕
           </button>
@@ -1378,6 +1426,7 @@ function EditorInner() {
                 runtime={isPreview ? undefined : automation.nodeRuntime?.[activeInspectorNode.id]}
                 parentNodes={isPreview ? [] : selectedParentNodes}
                 accounts={accounts}
+                socialAccounts={socialAccounts}
                 templates={templates}
                 leadSets={leadSets}
                 leadSetId={leadSetId}
@@ -1450,10 +1499,12 @@ function EditorInner() {
       {/* Dry-run Workflow Simulator Modal */}
       {simOpen && (
         <div
+          className="neo-scrim-enter"
           onClick={() => setSimOpen(false)}
           style={{ position: "fixed", inset: 0, background: scrim, zIndex: 1400, display: "grid", placeItems: "center", padding: 16 }}
         >
           <div
+            className="neo-modal-enter"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: "min(680px, 100%)",
@@ -1508,7 +1559,7 @@ function EditorInner() {
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {(simResult?.trace ?? []).map((step, i) => (
                 <div key={`${step.nodeId}-${i}`} style={{ border: `2.5px solid ${color.ink}`, background: color.white, padding: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                     <span>
                       <strong>{i + 1}. {step.label}</strong> ({step.nodeType} → {step.action})
                       {step.batchNote ? ` · ${step.batchNote}` : ""}

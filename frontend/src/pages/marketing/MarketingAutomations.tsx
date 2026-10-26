@@ -70,7 +70,7 @@ function CardActionButton({
   const isPrimary = variant === "primary";
   const isDestructive = variant === "destructive";
   const bg = isPrimary ? color.blue : isDestructive ? color.pink : color.white;
-  const fg = color.ink;
+  const fg = isPrimary || isDestructive ? color.onAccent : color.ink;
 
   return (
     <button
@@ -78,7 +78,7 @@ function CardActionButton({
       title={title}
       aria-label={ariaLabel ?? title}
       onClick={onClick}
-      className="neo-btn-liftable"
+      className={isPrimary ? "neo-btn-liftable" : "neo-btn-flat"}
       style={{
         height: 26,
         width: iconOnly ? 26 : undefined,
@@ -92,13 +92,16 @@ function CardActionButton({
         color: fg,
         fontFamily: font.body,
         fontWeight: 700,
-        fontSize: 10.5,
+        fontSize: 11,
         letterSpacing: "0.3px",
         textTransform: "uppercase",
         cursor: "pointer",
         whiteSpace: "nowrap",
         boxSizing: "border-box",
         boxShadow: isPrimary ? `2px 2px 0px ${color.ink}` : "none",
+        ["--neo-shadow-hover" as string]: `3px 3px 0px 0px ${color.ink}`,
+        ["--neo-press-x" as string]: "2px",
+        ["--neo-press-y" as string]: "2px",
       }}
     >
       {children}
@@ -195,8 +198,8 @@ export default function MarketingAutomations() {
       <div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 30, color: color.ink }}>
-              AUTOMATIONS
+            <h1 style={{ margin: 0, fontFamily: font.head, fontSize: 28, color: color.ink }}>
+              FLOWS
             </h1>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
@@ -233,13 +236,12 @@ export default function MarketingAutomations() {
         </p>
       </div>
 
-      {/* KPI Strip: max 3-4 cards per row on desktop (minmax 210px) */}
+      {/* Operational KPI Strip: 3-up single row, Reports owns full metrics (T6) */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
         {(() => {
-          const totalEnrolled = summary?.totalEnrolled ?? 0;
-          const uniqueEnrolled = summary?.uniqueEnrolled ?? totalEnrolled;
           const totalRunning = summary?.totalRunning ?? 0;
           const inactiveQueued = summary?.totalInactiveQueued ?? 0;
+          const failed = summary?.totalFailed ?? 0;
           return [
             {
               label: "Active Flows",
@@ -248,31 +250,16 @@ export default function MarketingAutomations() {
               bg: color.green,
             },
             {
-              label: "Enrolled Leads",
-              value: uniqueEnrolled.toLocaleString(),
-              sub: uniqueEnrolled !== totalEnrolled ? `${totalEnrolled.toLocaleString()} total across flows` : undefined,
-              bg: color.white,
-            },
-            {
               label: "Running Now",
               value: totalRunning.toLocaleString(),
-              sub: inactiveQueued > 0 ? `${inactiveQueued.toLocaleString()} queued in inactive flows` : undefined,
+              sub: inactiveQueued > 0 ? `${inactiveQueued.toLocaleString()} queued in inactive flows` : "Live executions",
               bg: color.yellow,
             },
             {
-              label: "Steps Executed",
-              value: (summary?.totalStepsExecuted ?? 0).toLocaleString(),
-              bg: color.blue,
-            },
-            {
-              label: "Completed",
-              value: (summary?.totalCompleted ?? 0).toLocaleString(),
-              bg: color.green,
-            },
-            {
               label: "Failed",
-              value: (summary?.totalFailed ?? 0).toLocaleString(),
-              bg: color.pink,
+              value: failed.toLocaleString(),
+              sub: "Needs attention in Reports",
+              bg: failed > 0 ? color.pink : color.white,
             },
           ];
         })().map((kpi) => {
@@ -290,14 +277,14 @@ export default function MarketingAutomations() {
                 gap: 2,
               }}
             >
-              <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.4px", textTransform: "uppercase", color: isAccent ? color.ink : color.ink60 }}>
+              <div style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: isAccent ? color.onAccent : color.ink60 }}>
                 {kpi.label}
               </div>
-              <div style={{ fontFamily: font.head, fontSize: 26, color: color.ink, fontVariantNumeric: "tabular-nums" }}>
+              <div style={{ fontFamily: font.head, fontSize: 28, color: isAccent ? color.onAccent : color.ink, fontVariantNumeric: "tabular-nums" }}>
                 {kpi.value}
               </div>
               {kpi.sub && (
-                <div style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink, opacity: 0.78 }}>
+                <div style={{ fontFamily: font.mono, fontSize: 11, color: isAccent ? (kpi.bg === color.yellow || kpi.bg === color.green ? color.onAccentMuted : color.onAccent) : color.ink60 }}>
                   {kpi.sub}
                 </div>
               )}
@@ -327,12 +314,13 @@ export default function MarketingAutomations() {
                   border: `2.5px solid ${color.ink}`,
                   background: active ? color.yellow : color.white,
                   boxShadow: active ? shadow.sm : "none",
-                  padding: "4px 10px",
+                  padding: "6px 12px",
+                  minHeight: 32,
                   fontFamily: font.body,
                   fontWeight: 700,
                   fontSize: 11,
                   textTransform: "uppercase",
-                  color: color.ink,
+                  color: active ? color.onAccent : color.ink,
                   cursor: "pointer",
                 }}
               >
@@ -354,8 +342,8 @@ export default function MarketingAutomations() {
             alignItems: "center",
             fontFamily: font.body,
             fontWeight: 700,
-            fontSize: 13,
-            color: color.ink,
+            fontSize: 13.5,
+            color: color.onAccent,
           }}
         >
           <span>{banner.text}</span>
@@ -363,7 +351,7 @@ export default function MarketingAutomations() {
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setBanner(null)}
-            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}
+            style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.onAccent, padding: 4, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}
           >
             ✕
           </button>
@@ -514,7 +502,7 @@ export default function MarketingAutomations() {
                           flexShrink: 0,
                           fontFamily: font.body,
                           fontWeight: 700,
-                          fontSize: 9.5,
+                          fontSize: 11,
                           letterSpacing: "0.45px",
                           textTransform: "uppercase",
                           color: color.ink60,
@@ -558,7 +546,7 @@ export default function MarketingAutomations() {
                       {auto.typeTags && auto.typeTags.length > 0 && (
                         <>
                           <span aria-hidden="true" style={META_DOT}>·</span>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.3px", textTransform: "uppercase" }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.3px", textTransform: "uppercase" }}>
                             {auto.typeTags.slice(0, 2).join(" · ")}
                             {auto.typeTags.length > 2 ? ` +${auto.typeTags.length - 2}` : ""}
                           </span>
@@ -577,7 +565,7 @@ export default function MarketingAutomations() {
                       {auto.scheduleCron && (
                         <span
                           title={`Schedule: ${auto.scheduleCron} (${auto.timezone})`}
-                          style={{ display: "inline-flex", alignItems: "center", gap: 3, fontFamily: font.mono, fontSize: 10.5 }}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 3, fontFamily: font.mono, fontSize: 11 }}
                         >
                           <ScheduleIcon sx={{ fontSize: 12 }} />
                           {auto.scheduleCron}
@@ -647,7 +635,7 @@ export default function MarketingAutomations() {
                           style={{
                             fontFamily: font.body,
                             fontWeight: 700,
-                            fontSize: 9,
+                            fontSize: 11,
                             letterSpacing: "0.45px",
                             textTransform: "uppercase",
                             color: color.ink60,

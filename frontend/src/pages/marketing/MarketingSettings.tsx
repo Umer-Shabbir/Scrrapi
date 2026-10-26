@@ -148,55 +148,84 @@ export default function MarketingSettings() {
           style={{
             border: `3px solid ${color.ink}`,
             background: banner.kind === "ok" ? color.green : color.pink,
+            color: color.onAccent,
             padding: "10px 14px",
             display: "flex",
             justifyContent: "space-between",
+            alignItems: "center",
             fontFamily: font.body,
             fontWeight: 700,
-            fontSize: 13,
+            fontSize: 13.5,
           }}
         >
           <span>{banner.text}</span>
-          <button type="button" aria-label="Dismiss notification" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink, padding: 4 }}>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setBanner(null)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.onAccent, padding: 4, minWidth: 32, minHeight: 32, display: "grid", placeItems: "center" }}>
             ✕
           </button>
         </div>
       )}
 
-      {/* Shared keys status */}
+      {/* Shared keys status (single pointer is in page subtitle — T13) */}
       <div style={{ border: `3px solid ${color.ink}`, background: color.sand, boxShadow: shadow.sm, padding: 14, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <div style={{ fontFamily: font.body, fontSize: 12.5, color: color.ink }}>
-          <strong>Shared keys (configured in main Settings):</strong>{" "}
+          <strong>Global shared keys:</strong>{" "}
           Anthropic AI:{" "}
           <strong style={{ color: keysData?.sharedKeys.anthropicConfigured ? textColor.green : textColor.pink }}>
-            {keysData?.sharedKeys.anthropicConfigured ? "✓ Configured" : "Missing"}
+            {keysData?.sharedKeys.anthropicConfigured ? "✓ Configured" : "Not configured"}
           </strong>{" "}
           · Paid Waterfall:{" "}
           <strong>
             {keysData?.sharedKeys.waterfallProvidersConfigured.length
               ? keysData.sharedKeys.waterfallProvidersConfigured.join(", ")
-              : "None configured"}
+              : "None"}
           </strong>
         </div>
-        <Link to="/settings" style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.blue }}>
-          Open App Settings →
-        </Link>
       </div>
 
-      {/* Key groups */}
-      {KEY_GROUPS.map((grp) => (
-        <div key={grp.title} style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm }}>
-          <div
+      {/* Collapsible provider key groups with per-group status summary (T13/T21) */}
+      {KEY_GROUPS.map((grp, idx) => {
+        const configuredCount = grp.fields.filter((f) => keysData?.keys[f.key]?.configured).length;
+        const subColor = grp.bg === color.yellow || grp.bg === color.green ? color.onAccentMuted : color.onAccent;
+        return (
+        <details
+          key={grp.title}
+          open={idx === 0 || configuredCount > 0}
+          style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm }}
+        >
+          <summary
             style={{
               background: grp.bg,
               color: color.onAccent,
               borderBottom: `3px solid ${color.ink}`,
               padding: "10px 16px",
+              cursor: "pointer",
+              listStyle: "none",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
             }}
           >
-            <div style={{ fontFamily: font.head, fontSize: 16 }}>{grp.title}</div>
-            <div style={{ fontFamily: font.body, fontSize: 12, opacity: 0.9, marginTop: 2, maxWidth: "65ch" }}>{grp.subtitle}</div>
-          </div>
+            <div>
+              <div style={{ fontFamily: font.head, fontSize: 16 }}>{grp.title}</div>
+              <div style={{ fontFamily: font.body, fontSize: 12, color: subColor, marginTop: 2, maxWidth: "65ch" }}>{grp.subtitle}</div>
+            </div>
+            <span
+              style={{
+                border: `2px solid ${color.ink}`,
+                background: color.white,
+                color: color.ink,
+                padding: "2px 8px",
+                fontFamily: font.mono,
+                fontWeight: 700,
+                fontSize: 11,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {configuredCount} / {grp.fields.length} configured
+            </span>
+          </summary>
           <div style={{ padding: 16, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
             {grp.fields.map((f) => {
               const st = keysData?.keys[f.key];
@@ -204,9 +233,11 @@ export default function MarketingSettings() {
                 <div key={f.key}>
                   <label style={labelStyle}>
                     <span>{f.label}</span>
-                    <span style={{ fontFamily: font.mono, fontSize: 10, color: st?.configured ? textColor.green : color.ink60 }}>
-                      {st?.configured ? `SET (${st.masked})` : "NOT SET"}
-                    </span>
+                    {st?.configured && (
+                      <span style={{ fontFamily: font.mono, fontSize: 11, color: textColor.green }}>
+                        SET ({st.masked})
+                      </span>
+                    )}
                   </label>
                   <input
                     type="password"
@@ -221,8 +252,9 @@ export default function MarketingSettings() {
               );
             })}
           </div>
-        </div>
-      ))}
+        </details>
+        );
+      })}
 
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <NeoButton

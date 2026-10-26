@@ -97,7 +97,7 @@ function KpiCard({
         style={{
           fontFamily: font.body,
           fontWeight: 700,
-          fontSize: 10,
+          fontSize: 11,
           textTransform: "uppercase",
           letterSpacing: "0.45px",
           color: color.ink60,
@@ -120,7 +120,7 @@ function KpiCard({
         <div
           style={{
             fontFamily: font.mono,
-            fontSize: 10.5,
+            fontSize: 11,
             color: color.ink60,
           }}
         >
@@ -206,6 +206,7 @@ export default function MarketingAnalytics() {
               role="tab"
               aria-selected={isSelected}
               onClick={() => setTab(t.id)}
+              className="neo-tab-btn"
               style={{
                 border: `3px solid ${color.ink}`,
                 borderBottom: isSelected ? `3px solid ${color.yellow}` : `3px solid ${color.ink}`,
@@ -228,9 +229,9 @@ export default function MarketingAnalytics() {
       </div>
 
       {activeTab === "overview" && (
-        <>
-          {/* Overview KPIs: max 3-4 cards/row */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+        <div key="overview" className="neo-tab-enter" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {/* Overview KPIs: 3x2 / 6-across balanced grid (T6) */}
+          <div className="neo-kpi-grid-6">
             <KpiCard
               label="Active Flows"
               value={`${ov.activeAutomations.toLocaleString()} / ${ov.totalAutomations.toLocaleString()}`}
@@ -238,12 +239,12 @@ export default function MarketingAnalytics() {
               accent={color.blue}
             />
             <KpiCard
-              label="Unique Enrolled"
+              label="Enrolled Leads"
               value={uniqueEnrolled.toLocaleString()}
               sub={
                 uniqueEnrolled !== ov.totalEnrolled
                   ? `${ov.totalEnrolled.toLocaleString()} enrollments across flows`
-                  : `${runningActive.toLocaleString()} running now`
+                  : undefined
               }
               accent={color.ink}
             />
@@ -253,7 +254,7 @@ export default function MarketingAnalytics() {
               sub={
                 inactiveQueued > 0
                   ? `${inactiveQueued.toLocaleString()} queued in inactive flows`
-                  : `${(ov.completedEnrollments ?? 0).toLocaleString()} completed`
+                  : undefined
               }
               accent={color.yellow}
             />
@@ -270,7 +271,7 @@ export default function MarketingAnalytics() {
               accent={color.purple}
             />
             <KpiCard
-              label="Failures"
+              label="Failed"
               value={(ov.failedEnrollments ?? 0).toLocaleString()}
               sub={`${(ov.stepsFailed ?? 0).toLocaleString()} failed steps (${ov.failureRatePct ?? 0}%)`}
               accent={(ov.failedEnrollments ?? 0) > 0 || (ov.stepsFailed ?? 0) > 0 ? color.pink : color.rule}
@@ -293,7 +294,7 @@ export default function MarketingAnalytics() {
               <div style={{ fontFamily: font.head, fontSize: 15, color: color.ink }}>
                 ACTIVITY · LAST 14 DAYS
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontFamily: font.mono, fontSize: 10.5, color: color.ink }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontFamily: font.mono, fontSize: 11, color: color.ink }}>
                 {[
                   { label: "Enriched", bg: color.green },
                   { label: "Actions", bg: color.yellow },
@@ -314,12 +315,12 @@ export default function MarketingAnalytics() {
                 gridTemplateColumns: `repeat(${Math.max(dailyActivity.length, 1)}, 1fr)`,
                 gap: 6,
                 alignItems: "end",
-                height: 136,
+                height: dailyActivity.filter((d) => d.total > 0).length <= 2 ? 104 : 136,
                 paddingTop: 8,
                 borderBottom: `2px solid ${color.ink}`,
               }}
             >
-              {dailyActivity.map((d) => {
+              {dailyActivity.map((d, idx) => {
                 const totalPct = d.total > 0 ? Math.max(8, (d.total / maxDaily) * 100) : 0;
                 const seg = (val: number) => (d.total > 0 ? `${(val / d.total) * 100}%` : "0%");
                 return (
@@ -328,10 +329,11 @@ export default function MarketingAnalytics() {
                     title={`${d.date}: ${d.total.toLocaleString()} total (${d.enriched.toLocaleString()} enriched, ${d.actions.toLocaleString()} actions, ${d.emailsSent.toLocaleString()} sent, ${d.failed.toLocaleString()} failed)`}
                     style={{ display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end", gap: 4 }}
                   >
-                    <div style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60, fontVariantNumeric: "tabular-nums" }}>
+                    <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60, fontVariantNumeric: "tabular-nums" }}>
                       {d.total > 0 ? d.total.toLocaleString() : ""}
                     </div>
                     <div
+                      className={d.total > 0 ? "neo-bar-enter" : undefined}
                       style={{
                         width: "100%",
                         maxWidth: 32,
@@ -342,6 +344,7 @@ export default function MarketingAnalytics() {
                         flexDirection: "column-reverse",
                         overflow: "hidden",
                         boxSizing: "border-box",
+                        ["--neo-delay" as string]: `${Math.min(idx, 13) * 16}ms`,
                       }}
                     >
                       {d.enriched > 0 && <div style={{ height: seg(d.enriched), background: color.green }} />}
@@ -360,7 +363,7 @@ export default function MarketingAnalytics() {
                 gap: 6,
                 textAlign: "center",
                 fontFamily: font.mono,
-                fontSize: 9.5,
+                fontSize: 11,
                 color: color.ink60,
               }}
             >
@@ -372,8 +375,10 @@ export default function MarketingAnalytics() {
             </div>
           </div>
 
-          {/* Category Breakdown + Step Outcomes */}
+          {/* Category Breakdown + Step Outcomes — hide single-bucket panels (T7/T22) */}
+          {(nonZeroCategories.length > 1 || stepOutcomes.length > 1) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+            {nonZeroCategories.length > 1 && (
             <div
               style={{
                 border: `3px solid ${color.ink}`,
@@ -409,7 +414,7 @@ export default function MarketingAnalytics() {
                           >
                             {cat.label}
                           </span>
-                          <span style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                          <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
                             {cat.flowsCount}
                           </span>
                         </div>
@@ -428,7 +433,9 @@ export default function MarketingAnalytics() {
                 })}
               </div>
             </div>
+            )}
 
+            {stepOutcomes.length > 1 && (
             <div
               style={{
                 border: `3px solid ${color.ink}`,
@@ -471,13 +478,15 @@ export default function MarketingAnalytics() {
                 </div>
               )}
             </div>
+            )}
           </div>
-        </>
+          )}
+        </div>
       )}
 
       {/* Per-Automation Performance Table */}
       {activeTab === "workflows" && (
-        <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
+        <div key="workflows" className="neo-tab-enter" style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
           <div style={{ padding: "12px 16px", borderBottom: `2.5px solid ${color.ink}`, fontFamily: font.head, fontSize: 15, color: color.ink }}>
             AUTOMATION PERFORMANCE
           </div>
@@ -485,7 +494,7 @@ export default function MarketingAnalytics() {
             <thead>
               <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}`, textAlign: "left" }}>
                 {["Automation", "Status", "Enrolled", "Running / Queued", "Done", "Done %", "Steps", "Failed"].map((h) => (
-                  <th key={h} scope="col" style={{ padding: "9px 12px", fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap" }}>
+                  <th key={h} scope="col" style={{ padding: "9px 12px", fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap" }}>
                     {h}
                   </th>
                 ))}
@@ -513,7 +522,7 @@ export default function MarketingAnalytics() {
                     >
                       <td style={{ padding: "10px 12px", position: "sticky", left: 0, background: color.white, minWidth: 200 }}>
                         <div style={{ fontWeight: 700, color: color.ink }}>{a.name}</div>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 2, fontFamily: font.mono, fontSize: 10, color: color.ink60, textTransform: "uppercase" }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 2, fontFamily: font.mono, fontSize: 11, color: color.ink60, textTransform: "uppercase" }}>
                           <ColorSwatch bg={sw} />
                           {pType}
                         </div>
@@ -550,7 +559,7 @@ export default function MarketingAnalytics() {
 
       {/* Per-Node Reliability Table */}
       {activeTab === "nodes" && (
-        <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
+        <div key="nodes" className="neo-tab-enter" style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
           <div style={{ padding: "12px 16px", borderBottom: `2.5px solid ${color.ink}`, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             <span style={{ fontFamily: font.head, fontSize: 15, color: color.ink }}>NODE RELIABILITY</span>
             <span style={{ fontFamily: font.body, fontSize: 11.5, color: color.ink60 }}>
@@ -561,7 +570,7 @@ export default function MarketingAnalytics() {
             <thead>
               <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}`, textAlign: "left" }}>
                 {["Node", "Category", "Runs", "Enriched", "Skipped", "Failed", "Active Success %"].map((h) => (
-                  <th key={h} scope="col" style={{ padding: "9px 12px", fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap" }}>
+                  <th key={h} scope="col" style={{ padding: "9px 12px", fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap" }}>
                     {h}
                   </th>
                 ))}
@@ -627,7 +636,7 @@ export default function MarketingAnalytics() {
 
       {/* Email & Outreach Tab */}
       {activeTab === "outreach" && hasOutreachData && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div key="outreach" className="neo-tab-enter" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
             <KpiCard label="Emails Sent" value={ov.totalSent.toLocaleString()} accent={color.yellow} />
             <KpiCard label="Replies" value={`${ov.totalReplied.toLocaleString()} (${ov.replyRatePct}%)`} accent={color.green} />
@@ -671,7 +680,7 @@ export default function MarketingAnalytics() {
                 <thead>
                   <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}`, textAlign: "left" }}>
                     {["Account", "Status", "Today / Cap", "Warmup", "Sent", "Reply %", "Bounce %", "Note"].map((h) => (
-                      <th key={h} scope="col" style={{ padding: "9px 12px", fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap" }}>
+                      <th key={h} scope="col" style={{ padding: "9px 12px", fontSize: 11, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink, whiteSpace: "nowrap" }}>
                         {h}
                       </th>
                     ))}
