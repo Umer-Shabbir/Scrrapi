@@ -186,6 +186,32 @@ class Settings(BaseSettings):
     # AI Features
     anthropic_api_key: str | None = None
 
+    # Marketing module (Automations, Email Accounts, Templates)
+    # Fernet base64 key used to encrypt SMTP/IMAP passwords and OAuth tokens at
+    # rest. When unset in dev, a deterministic key is derived from jwt_secret.
+    marketing_encryption_key: str | None = None
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: str | None = None
+    google_oauth_redirect_uri: str = (
+        "http://localhost:8000/api/marketing/accounts/gmail/callback"
+    )
+    marketing_frontend_redirect_url: str = "http://localhost:5173/marketing/accounts"
+    marketing_public_base_url: str = "http://localhost:8000"
+    marketing_default_daily_limit: int = 50
+    marketing_default_min_interval_s: int = 60
+    marketing_poll_interval_s: int = 60
+    marketing_reply_poll_interval_s: int = 120
+
+    # Lead Enrichment Node API Keys (optional -- also editable in /marketing/settings)
+    serper_api_key: str | None = None
+    brave_search_api_key: str | None = None
+    serpapi_api_key: str | None = None
+    millionverifier_api_key: str | None = None
+    zerobounce_api_key: str | None = None
+    neverbounce_api_key: str | None = None
+    companies_house_api_key: str | None = None
+    opencorporates_api_key: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
