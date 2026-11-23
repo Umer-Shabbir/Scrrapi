@@ -410,12 +410,37 @@ def set_anthropic_api_key(db: Session, value: str | None) -> str | None:
     return val or None
 
 
+RESETTABLE_SETTING_KEYS = (
+    CONCURRENT_TARGETS_KEY,
+    DEEP_CRAWL_ENABLED_KEY,
+    DEEP_CRAWL_MAX_PAGES_KEY,
+    COOLDOWN_BASE_S_KEY,
+    RETRY_CEILING_KEY,
+    TECH_FINGERPRINT_ENABLED_KEY,
+    EMAIL_VERIFICATION_MODE_KEY,
+    RESULTS_RETENTION_DAYS_KEY,
+    EXPORT_RETENTION_DAYS_KEY,
+    WATERFALL_ENRICHMENT_ENABLED_KEY,
+    WATERFALL_PROVIDERS_KEY,
+    HUNTER_API_KEY_KEY,
+    PROSPEO_API_KEY_KEY,
+    DATAGMA_API_KEY_KEY,
+    FINDYMAIL_API_KEY_KEY,
+    ANTHROPIC_API_KEY_KEY,
+    *SCORE_WEIGHT_KEYS.values(),
+)
+
+
 def reset_to_defaults(db: Session) -> None:
-    """Delete every stored runtime setting row -- Settings > Danger Zone >
-    Reset Settings. Next read of any key falls back to its configured default,
-    same code path as a fresh install. Does not touch stored results/exports.
+    """Delete runtime setting rows managed by the Settings screen only.
+
+    Deliberately uses an explicit allowlist so Settings > Danger Zone > Reset
+    never wipes unrelated keys stored in `app_settings` (such as Marketing
+    alert webhooks or enrichment node API keys).
     """
-    db.query(AppSetting).delete()
+    db.query(AppSetting).filter(AppSetting.key.in_(RESETTABLE_SETTING_KEYS)).delete(
+        synchronize_session=False
+    )
     db.commit()
     logger.info("runtime settings reset to defaults")
 
