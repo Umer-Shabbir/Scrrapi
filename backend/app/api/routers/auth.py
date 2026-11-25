@@ -1,5 +1,6 @@
 """Auth endpoints: login, TOTP verification, license status, account/usage."""
 
+import uuid
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
@@ -16,6 +17,8 @@ from app.core.security import (
     create_access_token,
     create_totp_pending_token,
     decode_totp_pending_token,
+    hash_password,
+    utc_iso,
     verify_password,
     verify_totp_code,
 )
@@ -31,6 +34,7 @@ settings = get_settings()
 # _API_VERSION -- duplicated as a literal rather than imported from main to
 # avoid a circular import (main imports this router). Keep all three in sync.
 _API_VERSION = "0.1.0"
+_DUMMY_PASSWORD_HASH = hash_password("not-a-real-password-timing-guard")
 
 # How many past calendar months USAGE HISTORY looks back for -- a ceiling on
 # the query range, not a promise that data exists that far back. Real months
@@ -47,10 +51,19 @@ def login(
     db: Session = Depends(get_app_db),
 ) -> dict:
     ip = client_ip(request)
-    user = db.query(User).filter(User.email == form_data.username).first()
+    email = form_data.username.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
 
     if user is not None and user.locked_until is not None:
         if user.locked_until > datetime.utcnow():
+            log_audit_event(
+                db,
+                actor_email=user.email,
+                action="auth.login_locked",
+                ip_address=ip,
+                success=False,
+            )
+            db.commit()
             raise HTTPException(
                 status_code=status.HTTP_423_LOCKED,
                 detail={
@@ -58,14 +71,17 @@ def login(
                     "message": (
                         f"Account locked — {settings.login_max_failed_attempts} failed attempts"
                     ),
-                    "locked_until": user.locked_until.isoformat(),
+                    "locked_until": utc_iso(user.locked_until),
                 },
             )
         # Cooldown elapsed -- clear the lock so this attempt is judged normally.
         user.locked_until = None
         user.failed_login_attempts = 0
 
-    if user is None or not verify_password(form_data.password, user.password_hash):
+    password_ok = verify_password(
+        form_data.password, user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+    )
+    if user is None or not password_ok:
         if user is not None:
             user.failed_login_attempts += 1
             if user.failed_login_attempts >= settings.login_max_failed_attempts:
@@ -74,7 +90,7 @@ def login(
                 )
         log_audit_event(
             db,
-            actor_email=form_data.username,
+            actor_email=email,
             action="auth.login_failed",
             ip_address=ip,
             success=False,
@@ -86,15 +102,30 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user.failed_login_attempts = 0
-    log_audit_event(db, actor_email=user.email, action="auth.login_succeeded", ip_address=ip)
-    db.commit()
+    if user.disabled_at is not None:
+        log_audit_event(
+            db,
+            actor_email=user.email,
+            action="auth.login_disabled",
+            ip_address=ip,
+            success=False,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "account_disabled", "message": "This account has been disabled"},
+        )
 
     if user.totp_secret:
+        db.commit()
         return {
             "totp_required": True,
             "login_token": create_totp_pending_token(subject=str(user.id)),
         }
+
+    user.failed_login_attempts = 0
+    log_audit_event(db, actor_email=user.email, action="auth.login_succeeded", ip_address=ip)
+    db.commit()
 
     access_token = create_access_token(subject=str(user.id))
     return {"access_token": access_token, "token_type": "bearer"}
@@ -102,24 +133,66 @@ def login(
 
 @router.post("/login/totp")
 def verify_totp(
+    request: Request,
     login_token: str = Body(embed=True),
     code: str = Body(embed=True),
     db: Session = Depends(get_app_db),
 ) -> dict:
+    ip = client_ip(request)
     try:
-        user_id = decode_totp_pending_token(login_token)
-    except JWTError as exc:
+        raw_user_id = decode_totp_pending_token(login_token)
+        user_id = uuid.UUID(raw_user_id)
+    except (JWTError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "invalid_login_token", "message": "Sign in again"},
         ) from exc
 
     user = db.get(User, user_id)
-    if user is None or not user.totp_secret or not verify_totp_code(user.totp_secret, code):
+    if user is None or not user.totp_secret:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "invalid_login_token", "message": "Sign in again"},
+        )
+    if user.disabled_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "account_disabled", "message": "This account has been disabled"},
+        )
+    if user.locked_until is not None and user.locked_until > datetime.utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail={
+                "code": "account_locked",
+                "message": (
+                    f"Account locked — {settings.login_max_failed_attempts} failed attempts"
+                ),
+                "locked_until": utc_iso(user.locked_until),
+            },
+        )
+    if not verify_totp_code(user.totp_secret, code.strip()):
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= settings.login_max_failed_attempts:
+            user.locked_until = datetime.utcnow() + timedelta(
+                minutes=settings.login_lockout_minutes
+            )
+        log_audit_event(
+            db,
+            actor_email=user.email,
+            action="auth.totp_failed",
+            ip_address=ip,
+            success=False,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "invalid_totp_code", "message": "Incorrect code"},
         )
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    log_audit_event(db, actor_email=user.email, action="auth.login_succeeded", ip_address=ip)
+    db.commit()
 
     access_token = create_access_token(subject=str(user.id))
     return {"access_token": access_token, "token_type": "bearer"}
@@ -131,7 +204,7 @@ def me(user: User = Depends(get_current_user)) -> dict:
         "id": str(user.id),
         "email": user.email,
         "role": user.role,
-        "complianceAckAt": user.compliance_ack_at.isoformat() if user.compliance_ack_at else None,
+        "complianceAckAt": utc_iso(user.compliance_ack_at),
     }
 
 
@@ -171,7 +244,7 @@ def acknowledge_compliance(
         user.compliance_ack_at = datetime.utcnow()
     db.commit()
     ack_at = user.compliance_ack_at
-    return {"complianceAckAt": ack_at.isoformat() if ack_at else None}
+    return {"complianceAckAt": utc_iso(ack_at)}
 
 
 @router.get("/license")
@@ -192,7 +265,7 @@ def license_status(
     return {
         "plan": license_.plan,
         "seats": license_.seats,
-        "expiresAt": license_.expires_at.isoformat(),
+        "expiresAt": utc_iso(license_.expires_at),
         "active": license_.expires_at > datetime.utcnow(),
     }
 
@@ -288,7 +361,7 @@ def read_account(
         "license": {
             "plan": plan,
             "seats": license_.seats if license_ else 0,
-            "expiresAt": license_.expires_at.isoformat() if license_ else None,
+            "expiresAt": utc_iso(license_.expires_at) if license_ else None,
             "active": bool(license_ and license_.expires_at > now),
         },
         "quota": {
@@ -296,7 +369,7 @@ def read_account(
             "placesLimit": quota.places_per_month,
             "exportsThisMonth": exports_this_month,
             "exportsLimit": quota.exports_per_month,
-            "resetsAt": next_month_start.isoformat(),
+            "resetsAt": utc_iso(next_month_start),
         },
         "usageHistory": usage_history,
     }
