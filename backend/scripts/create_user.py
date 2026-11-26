@@ -15,7 +15,7 @@ license rather than erroring, so it doubles as "I forgot the dev password".
 import argparse
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.security import hash_password
 from app.db.models.license import License
@@ -27,20 +27,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("email")
     parser.add_argument("password")
+    parser.add_argument(
+        "--role",
+        choices=("owner", "operator", "viewer"),
+        default=None,
+        help="role for new user (defaults to 'owner' for the first user, else 'operator')",
+    )
     parser.add_argument("--plan", default="dev")
     parser.add_argument("--seats", type=int, default=1)
     parser.add_argument("--days", type=int, default=365, help="license validity in days")
     args = parser.parse_args()
 
+    email = args.email.strip().lower()
     db = AppSessionLocal()
     try:
-        user = db.execute(select(User).where(User.email == args.email)).scalar_one_or_none()
+        user = db.execute(select(User).where(func.lower(User.email) == email)).scalar_one_or_none()
         if user is None:
-            user = User(email=args.email, password_hash=hash_password(args.password))
+            existing_count = db.scalar(select(func.count()).select_from(User)) or 0
+            role = args.role or ("owner" if existing_count == 0 else "operator")
+            user = User(email=email, password_hash=hash_password(args.password), role=role)
             db.add(user)
             action = "created"
         else:
             user.password_hash = hash_password(args.password)
+            if args.role is not None:
+                user.role = args.role
             action = "updated"
         db.flush()
 
@@ -64,7 +75,8 @@ def main() -> None:
 
         db.commit()
         print(
-            f"{action} {args.email} (id={user.id}), license {args.plan} until {expires_at:%Y-%m-%d}"
+            f"{action} {email} (id={user.id}, role={user.role}), "
+            f"license {args.plan} until {expires_at:%Y-%m-%d}"
         )
     finally:
         db.close()
