@@ -21,12 +21,12 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_db, get_current_user
 from app.core.audit import client_ip, log_audit_event
-from app.core.security import hash_password
+from app.core.security import hash_password, utc_iso
 from app.db.models.license import License
 from app.db.models.user import User
 
@@ -80,8 +80,39 @@ class RoleChangeRequest(BaseModel):
 
 
 def _owner(db: Session) -> User:
-    """The earliest-created user -- see module docstring."""
+    """The earliest-created active owner (fallback: earliest user)."""
+    active_owner = db.execute(
+        select(User)
+        .where(User.role == "owner", User.disabled_at.is_(None))
+        .order_by(User.created_at.asc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if active_owner is not None:
+        return active_owner
     return db.execute(select(User).order_by(User.created_at.asc()).limit(1)).scalar_one()
+
+
+def _active_owner_count(db: Session) -> int:
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.role == "owner", User.disabled_at.is_(None))
+        )
+        or 0
+    )
+
+
+def _seat_count(db: Session) -> int:
+    owner = _owner(db)
+    license_ = (
+        db.execute(
+            select(License).where(License.user_id == owner.id).order_by(License.expires_at.desc())
+        )
+        .scalars()
+        .first()
+    )
+    return license_.seats if license_ else 0
 
 
 def _require_team_admin(user: User = Depends(get_current_user)) -> User:
@@ -111,7 +142,7 @@ def _member_dict(u: User) -> dict:
         "email": u.email,
         "role": u.role,
         "status": status_,
-        "lastSeenAt": u.last_seen_at.isoformat() if u.last_seen_at else None,
+        "lastSeenAt": utc_iso(u.last_seen_at),
         "onlineNow": online_now,
     }
 
@@ -165,7 +196,8 @@ def invite_member(
             detail="Seats are full — remove a member or upgrade your license to invite more",
         )
 
-    existing = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    email = payload.email.strip().lower()
+    existing = db.execute(select(User).where(func.lower(User.email) == email)).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="already a member")
 
@@ -175,7 +207,7 @@ def invite_member(
     # API Keys screen's one-time-reveal (never returned again after this call).
     temp_password = secrets.token_urlsafe(9)
     new_user = User(
-        email=payload.email,
+        email=email,
         password_hash=hash_password(temp_password),
         role=payload.role,
     )
@@ -217,6 +249,16 @@ def change_role(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot demote yourself away from Owner",
         )
+    if (
+        target.role == "owner"
+        and target.disabled_at is None
+        and payload.role != "owner"
+        and _active_owner_count(db) <= 1
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="At least one active owner is required",
+        )
     before_role = target.role
     target.role = payload.role
     log_audit_event(
@@ -244,6 +286,11 @@ def disable_member(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot disable your own account",
         )
+    if target.role == "owner" and target.disabled_at is None and _active_owner_count(db) <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="At least one active owner is required",
+        )
     target.disabled_at = datetime.utcnow()
     log_audit_event(
         db,
@@ -264,6 +311,19 @@ def enable_member(
     db: Session = Depends(get_app_db),
 ) -> dict:
     target = _get_member(db, user_id)
+    if target.disabled_at is not None:
+        seats = _seat_count(db)
+        active_count = (
+            db.scalar(
+                select(func.count()).select_from(User).where(User.disabled_at.is_(None))
+            )
+            or 0
+        )
+        if active_count >= seats:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Seats are full — remove a member or upgrade your license first",
+            )
     target.disabled_at = None
     log_audit_event(
         db,
@@ -294,6 +354,11 @@ def remove_member(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot remove your own account",
+        )
+    if target.role == "owner" and target.disabled_at is None and _active_owner_count(db) <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="At least one active owner is required",
         )
     target.disabled_at = datetime.utcnow()
     log_audit_event(
