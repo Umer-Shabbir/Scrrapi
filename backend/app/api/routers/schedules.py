@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_app_db, get_current_user, require_active_license
 from app.api.routers.jobs import LocationSpec, _job_dict, create_job_from_spec
 from app.core.scheduling import InvalidCadence, next_n_runs, next_run_after, validate_cadence
+from app.core.security import utc_iso
 from app.db.models.job import Job, JobTarget
 from app.db.models.result import Result
 from app.db.models.schedule import Schedule
@@ -71,6 +72,25 @@ def list_schedules(
         .all()
     )
     return [_schedule_dict(s) for s in rows]
+
+
+@router.get("/preview")
+def preview_cadence(
+    cadence: str,
+    timezone: str = Query("UTC"),
+) -> dict:
+    """Next 5 fire times for whatever the builder currently has selected --
+    called on every cadence/timezone change so the preview stays live before
+    Save is even clicked."""
+    try:
+        validate_cadence(cadence, timezone)
+    except InvalidCadence as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    runs = next_n_runs(cadence, timezone, datetime.utcnow())
+    return {"nextRuns": [utc_iso(r) for r in runs]}
 
 
 @router.get("/{schedule_id}")
@@ -136,25 +156,6 @@ def run_schedule_now(
     schedule.last_job_id = job.id
     db.commit()
     return _job_dict(job, targets)
-
-
-@router.get("/preview")
-def preview_cadence(
-    cadence: str,
-    timezone: str = Query("UTC"),
-) -> dict:
-    """Next 5 fire times for whatever the builder currently has selected --
-    called on every cadence/timezone change so the preview stays live before
-    Save is even clicked."""
-    try:
-        validate_cadence(cadence, timezone)
-    except InvalidCadence as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
-        ) from exc
-
-    runs = next_n_runs(cadence, timezone, datetime.utcnow())
-    return {"nextRuns": [r.isoformat() for r in runs]}
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
@@ -237,6 +238,8 @@ def delete_schedule(
     db: Session = Depends(get_app_db),
 ) -> None:
     schedule = _get_owned_schedule(db, schedule_id, user)
+    for job in db.execute(select(Job).where(Job.schedule_id == schedule.id)).scalars().all():
+        job.schedule_id = None
     db.delete(schedule)
     db.commit()
 
@@ -275,8 +278,8 @@ def _schedule_dict(schedule: Schedule) -> dict:
         "cadence": schedule.cadence,
         "timezone": schedule.timezone,
         "enabled": schedule.enabled,
-        "nextRunAt": schedule.next_run_at.isoformat() if schedule.next_run_at else None,
-        "lastRunAt": schedule.last_run_at.isoformat() if schedule.last_run_at else None,
+        "nextRunAt": utc_iso(schedule.next_run_at),
+        "lastRunAt": utc_iso(schedule.last_run_at),
         "lastResult": schedule.last_result,
         "lastJobId": str(schedule.last_job_id) if schedule.last_job_id else None,
     }
@@ -292,7 +295,7 @@ def _run_dict(db: Session, job: Job) -> dict:
     duration_s = (job.updated_at - job.created_at).total_seconds()
     return {
         "jobId": str(job.id),
-        "startedAt": job.created_at.isoformat(),
+        "startedAt": utc_iso(job.created_at),
         "durationSeconds": max(0, round(duration_s)),
         "targetsTotal": len(targets),
         "placesFound": places_found,
