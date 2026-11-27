@@ -113,8 +113,29 @@ _AUDITED_SETTINGS_KEYS = (
     "exportRetentionDays",
     "waterfallEnrichmentEnabled",
     "waterfallProviders",
-    "anthropicApiKey",
+    "hasHunterApiKey",
+    "hasProspeoApiKey",
+    "hasDatagmaApiKey",
+    "hasFindymailApiKey",
+    "hasAnthropicApiKey",
 )
+
+_SECRET_LOG_KEYS = frozenset(
+    {
+        "hunter_api_key",
+        "prospeo_api_key",
+        "datagma_api_key",
+        "findymail_api_key",
+        "anthropic_api_key",
+    }
+)
+
+
+def _mask_key(value: str | None) -> str | None:
+    if not value:
+        return None
+    tail = value[-4:] if len(value) > 4 else ""
+    return f"••••{tail}" if tail else "••••"
 
 
 def _require_owner(user: User = Depends(get_current_user)) -> User:
@@ -158,7 +179,7 @@ class UpdateSettingsRequest(BaseModel):
 
 @router.get("/")
 def read_settings(
-    user: User = Depends(get_current_user),
+    user: User = Depends(_require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
     return _settings_dict(db)
@@ -168,9 +189,25 @@ def read_settings(
 def update_settings(
     request: Request,
     payload: UpdateSettingsRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(_require_owner),
     db: Session = Depends(get_app_db),
 ) -> dict:
+    # Validate all constrained fields BEFORE writing anything so a 422 never
+    # leaves earlier fields persisted without an audit entry.
+    if payload.email_verification_mode is not None:
+        if payload.email_verification_mode not in EMAIL_VERIFICATION_MODES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"emailVerificationMode must be one of {EMAIL_VERIFICATION_MODES}",
+            )
+    if payload.score_weights is not None:
+        unknown = set(payload.score_weights) - set(SCORE_WEIGHT_KEYS)
+        if unknown:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"unknown score signal(s): {sorted(unknown)}",
+            )
+
     before = _settings_dict(db)
     changed: dict = {}
 
@@ -187,21 +224,10 @@ def update_settings(
             db, payload.tech_fingerprint_enabled
         )
     if payload.email_verification_mode is not None:
-        if payload.email_verification_mode not in EMAIL_VERIFICATION_MODES:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"emailVerificationMode must be one of {EMAIL_VERIFICATION_MODES}",
-            )
         changed["email_verification_mode"] = set_email_verification_mode(
             db, payload.email_verification_mode
         )
     if payload.score_weights is not None:
-        unknown = set(payload.score_weights) - set(SCORE_WEIGHT_KEYS)
-        if unknown:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"unknown score signal(s): {sorted(unknown)}",
-            )
         for signal, value in payload.score_weights.items():
             set_score_weight(db, signal, value)
         changed["score_weights"] = payload.score_weights
@@ -220,17 +246,20 @@ def update_settings(
     if payload.waterfall_providers is not None:
         changed["waterfall_providers"] = set_waterfall_providers(db, payload.waterfall_providers)
     if payload.hunter_api_key is not None:
-        changed["hunter_api_key"] = set_provider_api_key(db, "hunter", payload.hunter_api_key)
+        set_provider_api_key(db, "hunter", payload.hunter_api_key)
+        changed["hunter_api_key"] = bool(payload.hunter_api_key.strip())
     if payload.prospeo_api_key is not None:
-        changed["prospeo_api_key"] = set_provider_api_key(db, "prospeo", payload.prospeo_api_key)
+        set_provider_api_key(db, "prospeo", payload.prospeo_api_key)
+        changed["prospeo_api_key"] = bool(payload.prospeo_api_key.strip())
     if payload.datagma_api_key is not None:
-        changed["datagma_api_key"] = set_provider_api_key(db, "datagma", payload.datagma_api_key)
+        set_provider_api_key(db, "datagma", payload.datagma_api_key)
+        changed["datagma_api_key"] = bool(payload.datagma_api_key.strip())
     if payload.findymail_api_key is not None:
-        changed["findymail_api_key"] = set_provider_api_key(
-            db, "findymail", payload.findymail_api_key
-        )
+        set_provider_api_key(db, "findymail", payload.findymail_api_key)
+        changed["findymail_api_key"] = bool(payload.findymail_api_key.strip())
     if payload.anthropic_api_key is not None:
-        changed["anthropic_api_key"] = set_anthropic_api_key(db, payload.anthropic_api_key)
+        set_anthropic_api_key(db, payload.anthropic_api_key)
+        changed["anthropic_api_key"] = bool(payload.anthropic_api_key.strip())
 
     if payload.concurrent_targets is not None:
         changed["concurrent_targets"] = set_concurrent_targets(db, payload.concurrent_targets)
@@ -238,7 +267,10 @@ def update_settings(
         # can put work on the broker right now.
         changed["dispatched"] = dispatch_ready_targets(db)
 
-    logger.info("settings updated", extra=changed)
+    safe_log = {
+        k: ("[REDACTED]" if k in _SECRET_LOG_KEYS else v) for k, v in changed.items()
+    }
+    logger.info("settings updated", extra=safe_log)
 
     if changed:
         after = _settings_dict(db)
@@ -336,6 +368,11 @@ def _settings_dict(db: Session) -> dict:
     the number 4 on its own. The ceilings are what the UI builds its
     slider/range inputs from, so it never offers a value the API would reject.
     """
+    hunter_key = get_provider_api_key(db, "hunter")
+    prospeo_key = get_provider_api_key(db, "prospeo")
+    datagma_key = get_provider_api_key(db, "datagma")
+    findymail_key = get_provider_api_key(db, "findymail")
+    anthropic_key = get_anthropic_api_key(db)
     return {
         "concurrentTargets": get_concurrent_targets(db),
         "maxConcurrentTargets": settings.max_concurrent_targets,
@@ -359,9 +396,14 @@ def _settings_dict(db: Session) -> dict:
         "waterfallEnrichmentEnabled": get_waterfall_enrichment_enabled(db),
         "waterfallProviders": get_waterfall_providers(db),
         "allWaterfallProviders": list(ALL_WATERFALL_PROVIDERS),
-        "hunterApiKey": get_provider_api_key(db, "hunter"),
-        "prospeoApiKey": get_provider_api_key(db, "prospeo"),
-        "datagmaApiKey": get_provider_api_key(db, "datagma"),
-        "findymailApiKey": get_provider_api_key(db, "findymail"),
-        "anthropicApiKey": get_anthropic_api_key(db),
+        "hunterApiKey": _mask_key(hunter_key),
+        "prospeoApiKey": _mask_key(prospeo_key),
+        "datagmaApiKey": _mask_key(datagma_key),
+        "findymailApiKey": _mask_key(findymail_key),
+        "anthropicApiKey": _mask_key(anthropic_key),
+        "hasHunterApiKey": bool(hunter_key),
+        "hasProspeoApiKey": bool(prospeo_key),
+        "hasDatagmaApiKey": bool(datagma_key),
+        "hasFindymailApiKey": bool(findymail_key),
+        "hasAnthropicApiKey": bool(anthropic_key),
     }
