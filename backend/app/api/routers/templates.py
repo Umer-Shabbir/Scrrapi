@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_db, get_current_user, require_active_license
 from app.api.routers.jobs import SUPPORTED_SOURCES, LocationSpec, _job_dict, create_job_from_spec
+from app.core.security import utc_iso
+from app.db.models.schedule import Schedule
 from app.db.models.template import JobTemplate
 from app.db.models.user import User
 
@@ -120,6 +122,20 @@ def delete_template(
     db: Session = Depends(get_app_db),
 ) -> None:
     template = _get_owned_template(db, template_id, user)
+    linked_schedules = (
+        db.execute(select(Schedule.name).where(Schedule.template_id == template.id))
+        .scalars()
+        .all()
+    )
+    if linked_schedules:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Template is still used by schedule(s): "
+                + ", ".join(linked_schedules[:5])
+                + ". Delete those schedules first."
+            ),
+        )
     db.delete(template)
     db.commit()
 
@@ -196,6 +212,6 @@ def _template_dict(template: JobTemplate) -> dict:
         "targetCount": len(template.keywords) * len(template.locations),
         "keywords": template.keywords,
         "locations": template.locations,
-        "createdAt": template.created_at.isoformat(),
-        "lastRunAt": template.last_run_at.isoformat() if template.last_run_at else None,
+        "createdAt": utc_iso(template.created_at),
+        "lastRunAt": utc_iso(template.last_run_at),
     }
