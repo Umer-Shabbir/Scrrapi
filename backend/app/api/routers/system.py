@@ -195,7 +195,8 @@ async def system_events_stream(
     try:
         user = authenticate_ws_token(db, token)
     except HTTPException as exc:
-        await websocket.close(code=1008, reason=str(exc.detail))
+        reason = str(exc.detail).encode("utf-8")[:120].decode("utf-8", errors="ignore")
+        await websocket.close(code=1008, reason=reason)
         return
 
     await websocket.accept()

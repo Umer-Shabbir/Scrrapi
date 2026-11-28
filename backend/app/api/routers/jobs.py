@@ -605,7 +605,8 @@ async def job_stream(
         user = authenticate_ws_token(db, token)
         job = _get_owned_job(db, job_id, user)
     except HTTPException as exc:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=str(exc.detail))
+        reason = str(exc.detail).encode("utf-8")[:120].decode("utf-8", errors="ignore")
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=reason)
         return
 
     await websocket.accept()
@@ -771,6 +772,7 @@ def _result_dict(
         "sentimentLabel": result.sentiment_label,
         "painPoints": result.pain_points,
         "isUnclaimed": result.is_unclaimed,
+        "aiIcebreaker": result.ai_icebreaker,
         "website": result.website,
         "latitude": result.latitude,
         "longitude": result.longitude,
