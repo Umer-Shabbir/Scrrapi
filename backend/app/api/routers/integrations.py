@@ -324,7 +324,15 @@ def sync_contact_to_crm(
         )
 
     config = conn.config or {}
-    token = config.get("access_token", "mock_default_token")
+    token = (config.get("access_token") or "").strip()
+    if not token or token.startswith("mock_"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"{provider.capitalize()} requires a real access token before syncing. "
+                "Mock tokens are disabled."
+            ),
+        )
 
     try:
         client = get_crm_client(provider, token)

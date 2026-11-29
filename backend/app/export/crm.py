@@ -16,7 +16,9 @@ class CRMSyncError(Exception):
 
 class BaseCRMClient:
     def __init__(self, access_token: str):
-        self.access_token = access_token
+        if not access_token or not access_token.strip():
+            raise CRMSyncError("CRM access token is missing")
+        self.access_token = access_token.strip()
 
     def sync_contact(self, contact_data: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
@@ -45,22 +47,6 @@ class HubSpotClient(BaseCRMClient):
         }
         if email:
             properties["email"] = email
-
-        # In mock / test mode or with mock token, simulate upsert with deduplication
-        if self.access_token.startswith("mock_") or "test" in self.access_token:
-            # Simulate deduplication check
-            is_duplicate = bool(email and "existing" in email.lower())
-            return {
-                "provider": "hubspot",
-                "status": "updated" if is_duplicate else "created",
-                "crm_id": "hs_mock_12345",
-                "deduplicated": is_duplicate,
-                "message": (
-                    "Deduplicated against existing contact"
-                    if is_duplicate
-                    else "New contact created"
-                )
-            }
 
         headers = {
             "Authorization": f"Bearer {self.access_token}",
@@ -153,20 +139,6 @@ class GoHighLevelClient(BaseCRMClient):
             "companyName": contact_data.get("company") or name,
         }
 
-        if self.access_token.startswith("mock_") or "test" in self.access_token:
-            is_duplicate = bool(email and "existing" in email.lower())
-            return {
-                "provider": "gohighlevel",
-                "status": "updated" if is_duplicate else "created",
-                "crm_id": "ghl_mock_67890",
-                "deduplicated": is_duplicate,
-                "message": (
-                    "Deduplicated against existing GHL contact"
-                    if is_duplicate
-                    else "New contact created in GHL"
-                )
-            }
-
         headers = {
             "Authorization": f"Bearer {self.access_token}",
             "Version": "2021-07-28",
@@ -204,20 +176,6 @@ class PipedriveClient(BaseCRMClient):
         email = contact_data.get("email")
         name = contact_data.get("name") or "Unknown"
         phone = contact_data.get("phone")
-
-        if self.access_token.startswith("mock_") or "test" in self.access_token:
-            is_duplicate = bool(email and "existing" in email.lower())
-            return {
-                "provider": "pipedrive",
-                "status": "updated" if is_duplicate else "created",
-                "crm_id": "pd_mock_11223",
-                "deduplicated": is_duplicate,
-                "message": (
-                    "Deduplicated against existing Pipedrive person"
-                    if is_duplicate
-                    else "New person created in Pipedrive"
-                )
-            }
 
         headers = {
             "Authorization": f"Bearer {self.access_token}",
