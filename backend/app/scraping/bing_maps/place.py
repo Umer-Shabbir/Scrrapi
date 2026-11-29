@@ -37,7 +37,7 @@ REVIEWS_COUNT_RE = re.compile(r"\(?([\d,.\s]+)\)?")
 # Bing Maps centers the map on the entity's coordinates via a `cp=<lat>~<lng>` query
 # param on the URL once a place is opened -- no separate DOM lookup needed.
 LAT_LNG_RE = re.compile(r"cp=(-?\d+\.\d+)~(-?\d+\.\d+)")
-CLAIM_BUSINESS_SELECTOR = 'a[href*="placeservicesservice.bing.com"]'
+CLAIM_BUSINESS_SELECTOR = 'a[href*="placeservices.bing.com"]'
 
 FEED_WAIT_MS = 15_000
 
