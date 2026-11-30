@@ -60,6 +60,12 @@ GENERIC_EMAIL_PREFIXES = {
     "compliance",
     "hr",
     "accounting",
+    "noreply",
+    "no-reply",
+    "donotreply",
+    "do-not-reply",
+    "webmaster",
+    "postmaster",
 }
 
 
@@ -81,13 +87,13 @@ def is_generic_email(email: str | None) -> bool:
     if cleaned_local in GENERIC_EMAIL_PREFIXES:
         return True
 
-    # Check tokenized subparts
+    # Check prefix variations with separators (e.g. info.austin, contact-us, sales_team),
+    # without misclassifying personal addresses like john.team@ or sarah.sales@.
     tokens = [
         t for t in local_part.replace(".", " ").replace("-", " ").replace("_", " ").split() if t
     ]
-    for token in tokens:
-        if token in GENERIC_EMAIL_PREFIXES:
-            return True
+    if tokens and tokens[0] in GENERIC_EMAIL_PREFIXES:
+        return True
 
     return False
 
