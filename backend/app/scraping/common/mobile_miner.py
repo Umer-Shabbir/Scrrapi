@@ -13,7 +13,7 @@ from app.scraping.common.phone_miner import _digits, _tidy, looks_like_phone, ph
 # Mobile context prefixes in various languages
 MOBILE_LABEL_RES = [
     re.compile(
-        r"(?:mobile|cell|cellular|direct(?:\s+dial)?|personal|whatsapp|sms|text(?:\s+us)?|"
+        r"\b(?:mobile|cell|cellular|direct(?:\s+dial)?|personal|whatsapp|sms|text(?:\s+us)?|"
         r"handy|mobil|móvil|portátil|celular)\s*[:–—\-]?\s*(\+?\(?\d[\d\s().\-–—/]{5,22}\d)",
         re.IGNORECASE,
     ),
@@ -55,16 +55,14 @@ def is_international_mobile_pattern(digits: str) -> bool:
     if (digits.startswith("06") or digits.startswith("07")) and len(digits) == 10:
         return True
 
-    # Spain: +34 6 / 7 or 6xx / 7xx (9 digits)
+    # Spain: +34 6 / 7 (11 digits with country code). Bare 9-digit rules without
+    # country code are intentionally omitted to avoid misclassifying foreign numbers.
     if (digits.startswith("346") or digits.startswith("347")) and len(digits) == 11:
         return True
-    if (digits.startswith("6") or digits.startswith("7")) and len(digits) == 9:
-        return True
 
-    # Italy: +39 3xx or 3xx (10 digits)
+    # Italy: +39 3xx (11-12 digits with country code). Bare 10-digit "3..." is
+    # intentionally omitted because it misclassifies US/CA area codes 300-399.
     if digits.startswith("393") and len(digits) in (11, 12):
-        return True
-    if digits.startswith("3") and len(digits) == 10:
         return True
 
     # Australia: +61 4xx or 04xx
