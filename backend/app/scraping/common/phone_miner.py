@@ -133,16 +133,15 @@ def looks_like_phone(candidate: str) -> bool:
 def phone_key(phone: str) -> str:
     """Comparison key for "is this the same number".
 
-    The last nine digits, because that is what survives every way a number gets
-    written down: country code present or not (+1 512 555 0100 vs 512-555-0100),
-    trunk prefix present or not (020 7946 0018 vs +44 20 7946 0018). Shorter
-    numbers compare on everything they have. Empty string for something with no
-    digits in it, which callers treat as "not a number".
+    Uses the last ten digits so North American area codes are preserved (e.g.,
+    (212) 555-0100 != (312) 555-0100) while still ignoring country codes and
+    single trunk prefixes (+1 512 555 0100 == 512-555-0100, +44 20 7946 0018 ==
+    020 7946 0018). Replaced with `phonenumbers` E.164 normalization in Phase 3.
     """
     digits = _digits(phone)
     if not digits:
         return ""
-    return digits[-9:] if len(digits) > 9 else digits
+    return digits[-10:] if len(digits) > 10 else digits
 
 
 def _digits(value: str) -> str:
