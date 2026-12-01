@@ -5,6 +5,7 @@ import logging
 import httpx
 
 from app.scraping.common.email_miner import is_valid_email
+from app.scraping.common.generic_email import has_only_generic_emails
 from app.scraping.common.mobile_miner import is_mobile_number
 from app.scraping.common.waterfall.base import EnrichmentProvider, WaterfallResult
 
@@ -62,12 +63,13 @@ class ProspeoProvider(EnrichmentProvider):
                         first = item.get("first_name") or ""
                         last = item.get("last_name") or ""
                         pos = item.get("title") or item.get("position") or ""
-                        phone_val = item.get("phone") or item.get("mobile_phone")
-                        if phone_val and is_mobile_number(phone_val, context="mobile direct"):
-                            if phone_val not in mobiles:
-                                mobiles.append(phone_val)
-                        elif phone_val and phone_val not in mobiles:
-                            mobiles.append(phone_val)
+                        raw_mobile = item.get("mobile_phone")
+                        raw_phone = item.get("phone")
+                        if raw_mobile and raw_mobile not in mobiles:
+                            mobiles.append(raw_mobile)
+                        elif raw_phone and is_mobile_number(raw_phone):
+                            if raw_phone not in mobiles:
+                                mobiles.append(raw_phone)
 
                         if first or last:
                             name = f"{first} {last}".strip()
@@ -82,8 +84,8 @@ class ProspeoProvider(EnrichmentProvider):
             except Exception as e:
                 logger.warning("Prospeo API request failed: %s", e, extra={"domain": clean_domain})
 
-            # 2. If decision maker is known, query email finder
-            if decision_makers:
+            # 2. Only call Email Finder when domain search did not yield a direct email.
+            if decision_makers and has_only_generic_emails(emails):
                 top_dm = decision_makers[0].get("name", "").strip()
                 if top_dm:
                     try:

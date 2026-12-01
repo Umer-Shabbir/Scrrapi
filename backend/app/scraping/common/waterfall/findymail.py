@@ -42,14 +42,13 @@ class FindymailProvider(EnrichmentProvider):
         }
 
         async def _fetch(c: httpx.AsyncClient) -> None:
-            # Query by top decision maker name if available
-            dm_name = decision_makers[0].get("name", "") if decision_makers else ""
-            if not dm_name and company_name:
-                dm_name = "Owner"
+            # Query by top decision maker name only -- never waste paid credits
+            # searching for a literal person named "Owner".
+            dm_name = decision_makers[0].get("name", "").strip() if decision_makers else ""
+            if not dm_name:
+                return
 
-            body = {"domain": clean_domain}
-            if dm_name:
-                body["name"] = dm_name
+            body = {"domain": clean_domain, "name": dm_name}
 
             try:
                 resp = await c.post(
