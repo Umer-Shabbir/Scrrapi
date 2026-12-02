@@ -5,6 +5,7 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AppBase
+from app.marketing.time_utils import utc_now
 
 # Lead Detail's claimed/closed badge (Figma: Identity Block > Badge Row).
 # "closed" has no dedicated UI action yet -- nothing sets it -- but the column
@@ -67,7 +68,7 @@ class Result(AppBase):
     whatsapp: Mapped[str | None] = mapped_column(String(SOCIAL_COLUMN_CHARS), nullable=True)
     other_socials: Mapped[str | None] = mapped_column(String(OTHER_SOCIALS_CHARS), nullable=True)
 
-    scraped_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    scraped_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     # Lead Detail screen only (Lead Detail cycle, priority 10) -- see LEAD_STATUSES.
     status: Mapped[str] = mapped_column(String(20), default="open", server_default="open")
@@ -136,4 +137,4 @@ class ResultHistory(AppBase):
     field: Mapped[str] = mapped_column(String(40))
     old_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
     new_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    changed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    changed_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

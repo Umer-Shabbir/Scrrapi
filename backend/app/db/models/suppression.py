@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AppBase
+from app.marketing.time_utils import utc_now
 
 SUPPRESSION_KINDS = ("domain", "email", "place")
 
@@ -27,4 +28,4 @@ class SuppressionEntry(AppBase):
     value: Mapped[str] = mapped_column(String(255))
     reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

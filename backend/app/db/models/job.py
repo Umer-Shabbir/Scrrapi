@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import AppBase
+from app.marketing.time_utils import utc_now
 
 # Lifecycle statuses, shared by `Job.status` and `JobTarget.status`. Kept here
 # rather than in the router or the dispatcher because all three plus the workers
@@ -61,11 +62,11 @@ class Job(AppBase):
     schedule_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("schedules.id"), nullable=True, index=True
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
     # Stamped at every status transition (dashboard activity feed derives
     # "started"/"finished" timestamps from this -- there is no separate event log).
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+        DateTime, default=utc_now, onupdate=utc_now
     )
 
 
