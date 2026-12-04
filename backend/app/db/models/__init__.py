@@ -1,7 +1,16 @@
 from app.db.models.export import Export
 from app.db.models.geo import City, Country, Region, ZipCode
 from app.db.models.job import Job, JobTarget
+from app.db.models.lead_set import LeadSet, LeadSetMember
 from app.db.models.license import License
+from app.db.models.marketing import (
+    Automation,
+    AutomationEnrollment,
+    AutomationMessage,
+    AutomationStepLog,
+    EmailAccount,
+    EmailTemplate,
+)
 from app.db.models.proxy import Proxy
 from app.db.models.result import Result, ResultHistory
 from app.db.models.schedule import Schedule
@@ -17,6 +26,14 @@ __all__ = [
     "Job",
     "JobTarget",
     "JobTemplate",
+    "LeadSet",
+    "LeadSetMember",
+    "EmailAccount",
+    "EmailTemplate",
+    "Automation",
+    "AutomationEnrollment",
+    "AutomationMessage",
+    "AutomationStepLog",
     "Schedule",
     "Result",
     "ResultHistory",
