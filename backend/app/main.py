@@ -16,7 +16,9 @@ from app.api.routers import (
     exports,
     integrations,
     jobs,
+    lead_sets,
     locations,
+    marketing,
     proxies,
     schedules,
     suppression,
@@ -51,6 +53,8 @@ app.add_middleware(
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
+app.include_router(lead_sets.router, prefix="/api/lead-sets", tags=["lead-sets"])
+app.include_router(marketing.router, prefix="/api/marketing", tags=["marketing"])
 app.include_router(locations.router, prefix="/api/geo", tags=["locations"])
 app.include_router(categories.router, prefix="/api/categories", tags=["categories"])
 app.include_router(exports.router, prefix="/api/exports", tags=["exports"])
