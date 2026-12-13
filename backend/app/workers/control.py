@@ -57,6 +57,7 @@ from app.db.models.job import (
     JobTarget,
     settled_status,
 )
+from app.db.models.lead_set import LeadSetMember
 from app.db.models.result import Result, ResultHistory
 from app.workers.dispatch import dispatch_ready_targets
 
@@ -194,16 +195,13 @@ def delete_job(db: Session, job: Job) -> dict:
     # mapped (the models carry bare ForeignKeys), and a job can hold six figures
     # of result rows, which is not something to load into memory to throw away.
     #
-    # result_history rows FK onto results.id (not job_id directly), and have to
-    # go first -- deleting results while a re-scrape had already written history
-    # against them raised psycopg.errors.ForeignKeyViolation on
-    # result_history_result_id_fkey (see logs/api.log).
+    # result_history and lead_set_members rows FK onto results.id (not job_id
+    # directly), and have to go first -- deleting results while either existed
+    # would raise ForeignKeyViolation.
     export_count = db.execute(delete(Export).where(Export.job_id == job_id)).rowcount or 0
-    db.execute(
-        delete(ResultHistory).where(
-            ResultHistory.result_id.in_(select(Result.id).where(Result.job_id == job_id))
-        )
-    )
+    job_result_ids = select(Result.id).where(Result.job_id == job_id)
+    db.execute(delete(LeadSetMember).where(LeadSetMember.result_id.in_(job_result_ids)))
+    db.execute(delete(ResultHistory).where(ResultHistory.result_id.in_(job_result_ids)))
     result_count = db.execute(delete(Result).where(Result.job_id == job_id)).rowcount or 0
     target_count = db.execute(delete(JobTarget).where(JobTarget.job_id == job_id)).rowcount or 0
     db.delete(job)

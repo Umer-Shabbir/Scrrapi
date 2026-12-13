@@ -455,6 +455,18 @@ def scrape_place(
             waterfall_keys = get_all_waterfall_provider_keys(db)
             anthropic_api_key = get_anthropic_api_key(db)
 
+            area = _target_area(db, target_id)
+            target_location = ", ".join(
+                part
+                for part in (
+                    area.get("zip_code"),
+                    area.get("city"),
+                    area.get("region"),
+                    area.get("country"),
+                )
+                if part
+            )
+
             # End the read transaction before launching Playwright/network I/O
             # so worker slots don't sit `idle in transaction` in Postgres for
             # the whole scrape.
@@ -467,6 +479,7 @@ def scrape_place(
                             place_url,
                             source,
                             _announce_detail,
+                            location=target_location,
                             deep_crawl=deep_crawl,
                             budget=crawl_budget,
                             on_crawl=_announce_crawl,
@@ -519,7 +532,6 @@ def scrape_place(
             # columns come from. Sound because the search that produced this place
             # was run for exactly that postal code -- Maps does return the odd
             # neighbouring listing, but the area is right either way.
-            area = _target_area(db, target_id)
 
             # Scraping one place takes tens of seconds, so re-read before writing:
             # the job may have been cancelled or deleted while this was in the
@@ -548,12 +560,18 @@ def scrape_place(
             )
 
             # Off unless Settings > Enrichment turns it on (app.core.runtime_settings) --
-            # previously ran unconditionally for every place with a website.
-            tech_stack = (
-                asyncio.run(asyncio.wait_for(fetch_tech_stack(place.get("website")), timeout=30.0))
-                if get_tech_fingerprint_enabled(db)
-                else []
-            )
+            # wrapped so a transient fetch/timeout error never strands the target.
+            tech_stack: list[str] = []
+            if get_tech_fingerprint_enabled(db) and place.get("website"):
+                try:
+                    tech_stack = asyncio.run(
+                        asyncio.wait_for(fetch_tech_stack(place.get("website")), timeout=30.0)
+                    )
+                except Exception as exc:  # noqa: BLE001 -- optional enrichment must not strand place
+                    logger.warning(
+                        "tech fingerprint failed",
+                        extra={"website": place.get("website"), "error": str(exc)},
+                    )
 
             place_key = compute_place_key(
                 place.get("name"),
@@ -562,11 +580,16 @@ def scrape_place(
             )
             prior = None
             if place_key:
-                prior = db.execute(
+                job_row = db.get(Job, uuid.UUID(job_id))
+                prior_stmt = (
                     select(Result)
+                    .join(Job, Result.job_id == Job.id)
                     .where(Result.place_key == place_key)
-                    .order_by(Result.scraped_at.desc())
-                    .limit(1)
+                )
+                if job_row is not None:
+                    prior_stmt = prior_stmt.where(Job.created_by == job_row.created_by)
+                prior = db.execute(
+                    prior_stmt.order_by(Result.scraped_at.desc()).limit(1)
                 ).scalar_one_or_none()
 
             # Suppression List enforcement ("never scraped, never stored") --
@@ -614,6 +637,7 @@ def scrape_place(
                 sentiment_label=place.get("sentiment_label"),
                 pain_points=place.get("pain_points_summary"),
                 is_unclaimed=place.get("is_unclaimed"),
+                ai_icebreaker=place.get("ai_icebreaker"),
                 website=place.get("website"),
                 latitude=place.get("latitude"),
                 longitude=place.get("longitude"),
@@ -663,6 +687,7 @@ def scrape_place(
                     "sentimentScore": result.sentiment_score,
                     "sentimentLabel": result.sentiment_label,
                     "painPoints": result.pain_points,
+                    "aiIcebreaker": result.ai_icebreaker,
                     "website": result.website,
                     "latitude": result.latitude,
                     "longitude": result.longitude,
@@ -683,6 +708,7 @@ async def _scrape_and_enrich(
     source: str,
     on_detail=None,
     *,
+    location: str = "",
     deep_crawl: bool = False,
     budget=None,
     on_crawl=None,
@@ -709,6 +735,7 @@ async def _scrape_and_enrich(
         on_detail(dict(place))
     return await enrich_place_data(
         dict(place),
+        location=location,
         deep_crawl=deep_crawl,
         budget=budget,
         on_crawl=on_crawl,
@@ -1130,6 +1157,188 @@ def dispatch_due_schedules() -> dict:
                 schedule.next_run_at = next_run_after(schedule.cadence, schedule.timezone, now)
                 db.commit()
 
-            return {"fired": fired, "misfired": misfired, "checked": len(due)}
+        return {"fired": fired, "misfired": misfired, "checked": len(due)}
+    finally:
+        db.close()
+
+
+# ------------------------------------------------------------ marketing tasks
+
+
+@celery_app.task
+def dispatch_due_automations() -> dict:
+    """Sync new Lead Set members and enqueue ticks for active Marketing Automations."""
+    from app.db.models.marketing import (
+        ENROLLMENT_RUNNING_STATUSES,
+        Automation,
+        AutomationEnrollment,
+    )
+    from app.marketing.batching import (
+        clone_runtime,
+        effective_cooldown_until,
+        get_node_batch_config,
+        get_node_runtime,
+        get_queue_meta,
+    )
+    from app.marketing.engine import sync_enrollments
+    from app.marketing.graph import index_graph
+    from app.marketing.time_utils import utc_now
+
+    db = AppSessionLocal()
+    queued = 0
+    enrolled_total = 0
+    try:
+        now = utc_now()
+        active_autos = (
+            db.execute(select(Automation).where(Automation.status == "active")).scalars().all()
+        )
+        for auto in active_autos:
+            try:
+                if auto.schedule_cron and auto.next_run_at is not None and auto.next_run_at > now:
+                    continue
+                if auto.schedule_cron:
+                    auto.next_run_at = next_run_after(auto.schedule_cron, auto.timezone, now)
+                    db.commit()
+                if auto.auto_enroll_new_leads:
+                    enrolled_total += sync_enrollments(db, auto, now_utc=now)
+                due_count = (
+                    db.scalar(
+                        select(func.count())
+                        .select_from(AutomationEnrollment)
+                        .where(
+                            AutomationEnrollment.automation_id == auto.id,
+                            AutomationEnrollment.status.in_(tuple(ENROLLMENT_RUNNING_STATUSES)),
+                            AutomationEnrollment.next_execute_at.is_not(None),
+                            AutomationEnrollment.next_execute_at <= now,
+                        )
+                    )
+                    or 0
+                )
+                ready_by_cooldown = False
+                if due_count == 0:
+                    # Catch nodes whose cooldown was shortened or whose queued items are ready now
+                    nodes_by_id, _ = index_graph(auto.graph_json or {})
+                    runtime = clone_runtime(auto)
+                    running_rows = (
+                        db.execute(
+                            select(AutomationEnrollment).where(
+                                AutomationEnrollment.automation_id == auto.id,
+                                AutomationEnrollment.status.in_(tuple(ENROLLMENT_RUNNING_STATUSES)),
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    for row in running_rows:
+                        nid = row.current_node_id
+                        if not nid or nid not in nodes_by_id:
+                            ready_by_cooldown = True
+                            break
+                        q_state = str(get_queue_meta(row).get("state") or "")
+                        if q_state in {"waiting_node", "in_batch"}:
+                            continue
+                        _, _, _, delay_delta = get_node_batch_config(
+                            nodes_by_id[nid].get("data"),
+                            node_type=str(nodes_by_id[nid].get("type") or ""),
+                        )
+                        n_rt = get_node_runtime(runtime, nid)
+                        if n_rt.get("paused"):
+                            continue
+                        cd = effective_cooldown_until(n_rt, delay_delta)
+                        if cd is None or cd <= now:
+                            ready_by_cooldown = True
+                            break
+                if due_count > 0 or ready_by_cooldown:
+                    run_automation_tick.delay(str(auto.id))
+                    queued += 1
+            except Exception as exc:  # noqa: BLE001 -- isolate one broken automation
+                logger.error(
+                    "dispatch_due_automations failed for automation",
+                    extra={"automation_id": str(auto.id)},
+                    exc_info=exc,
+                )
+        return {"checked": len(active_autos), "queued": queued, "enrolled": enrolled_total}
+    finally:
+        db.close()
+
+
+@celery_app.task
+def run_automation_tick(automation_id: str) -> dict:
+    """Advance due enrollments for a single active automation under a Redis lock."""
+    import redis
+
+    from app.db.models.marketing import Automation
+    from app.marketing.batching import parse_iso_utc
+    from app.marketing.engine import run_automation_batch
+    from app.marketing.time_utils import utc_now
+
+    lock = None
+    try:
+        client = redis.from_url(settings.redis_url)
+        lock = client.lock(f"marketing:lock:{automation_id}", timeout=120, blocking=False)
+        if not lock.acquire(blocking=False):
+            return {"skipped": "locked"}
+    except Exception as exc:  # noqa: BLE001 -- fail closed so overlapping workers never double-send
+        logger.warning(
+            "redis lock unavailable, skipping automation tick",
+            extra={"automation_id": automation_id, "error": str(exc)},
+        )
+        return {"skipped": "lock_unavailable"}
+
+    res: dict = {}
+    db = AppSessionLocal()
+    try:
+        auto = db.get(Automation, uuid.UUID(automation_id))
+        if auto is None or auto.status != "active":
+            return {"skipped": "inactive"}
+        res = run_automation_batch(db, auto, limit=50)
+        return res
+    finally:
+        db.close()
+        if lock is not None:
+            with suppress(Exception):
+                lock.release()
+        # Schedule a precise follow-up tick when a node's cooldown expires before the next beat poll
+        wake_at = parse_iso_utc(res.get("nextWakeAt")) if isinstance(res, dict) else None
+        if wake_at is not None and res.get("status") == "active":
+            delay_s = (wake_at - utc_now()).total_seconds()
+            if 0 < delay_s < float(settings.marketing_poll_interval_s):
+                with suppress(Exception):
+                    run_automation_tick.apply_async(
+                        args=[automation_id],
+                        countdown=max(1.0, round(delay_s, 1)),
+                    )
+
+
+@celery_app.task
+def poll_marketing_replies() -> dict:
+    """Poll connected Gmail OAuth and IMAP accounts for replies and bounces."""
+    from app.db.models.marketing import EmailAccount
+    from app.marketing.reply_detector import poll_account_replies
+
+    db = AppSessionLocal()
+    total_replies = 0
+    total_bounces = 0
+    checked = 0
+    try:
+        accounts = (
+            db.execute(select(EmailAccount).where(EmailAccount.status == "connected"))
+            .scalars()
+            .all()
+        )
+        for account in accounts:
+            checked += 1
+            try:
+                res = poll_account_replies(db, account)
+                total_replies += res.get("replies", 0)
+                total_bounces += res.get("bounces", 0)
+            except Exception as exc:  # noqa: BLE001 -- one bad mailbox must not stop others
+                account.last_error = str(exc)[:500]
+                db.commit()
+                logger.warning(
+                    "reply polling failed for account",
+                    extra={"account_id": str(account.id), "error": str(exc)},
+                )
+        return {"checked": checked, "replies": total_replies, "bounces": total_bounces}
     finally:
         db.close()

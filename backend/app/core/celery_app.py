@@ -48,6 +48,9 @@ celery_app.conf.update(
         "app.workers.tasks.scrape_bing_maps": {"queue": "bing_maps"},
         "app.workers.tasks.scrape_place": {"queue": "places"},
         "app.workers.tasks.export_job": {"queue": "exports"},
+        "app.workers.tasks.dispatch_due_automations": {"queue": "marketing"},
+        "app.workers.tasks.run_automation_tick": {"queue": "marketing"},
+        "app.workers.tasks.poll_marketing_replies": {"queue": "marketing"},
     },
     # Schedules screen: fires due schedules once a minute. Requires a beat
     # process alongside the worker(s): `celery -A app.core.celery_app beat`.
@@ -55,6 +58,14 @@ celery_app.conf.update(
         "dispatch-due-schedules": {
             "task": "app.workers.tasks.dispatch_due_schedules",
             "schedule": 60.0,
+        },
+        "dispatch-due-automations": {
+            "task": "app.workers.tasks.dispatch_due_automations",
+            "schedule": float(settings.marketing_poll_interval_s),
+        },
+        "poll-marketing-replies": {
+            "task": "app.workers.tasks.poll_marketing_replies",
+            "schedule": float(settings.marketing_reply_poll_interval_s),
         },
         # Export screen's retention sweep -- daily is plenty for a multi-day
         # expiry window; see Export.expires_at / settings.export_retention_days.
@@ -73,7 +84,7 @@ celery_app.conf.update(
 )
 
 # Queues a worker must consume to cover every task above (`celery -Q ...`).
-TASK_QUEUES = ("google_maps", "bing_maps", "places", "exports")
+TASK_QUEUES = ("google_maps", "bing_maps", "places", "exports", "marketing")
 
 
 @setup_logging_signal.connect
