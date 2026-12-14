@@ -111,7 +111,7 @@ services:
     <<: *backend-base
     command: >
       celery -A app.core.celery_app.celery_app worker
-      -Q google_maps,bing_maps,places,exports
+      -Q google_maps,bing_maps,places,exports,marketing
       --concurrency=64 --loglevel=info
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -127,6 +127,15 @@ services:
           # ceiling a burst near the 64-slot ceiling can OOM the whole container.
           # Raise this if MAX_CONCURRENT_TARGETS is ever raised past 64.
           memory: 8G
+
+  # Fires periodic Beat tasks (Schedules, Marketing automation dispatch/delays,
+  # reply/bounce polling, and retention sweeps). Exactly one replica should run.
+  beat:
+    <<: *backend-base
+    command: celery -A app.core.celery_app.celery_app beat --loglevel=info
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
 
   # Serves the built SPA and proxies /api (REST + the progress WebSocket) to the
   # backend, so the browser only ever talks to one origin. No API URL is baked into

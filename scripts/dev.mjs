@@ -278,7 +278,10 @@ async function step5_migrate() {
 // 6. dev user + license.
 async function step6_devUser() {
   status("api", "provisioning dev@local.test...");
-  const r = spawnSync(venvPython(), ["scripts/create_user.py", "dev@local.test", "devpassword"], {
+  const r = spawnSync(
+    venvPython(),
+    ["scripts/create_user.py", "dev@local.test", "devpassword", "--role", "owner"],
+    {
     cwd: BACKEND,
     stdio: "pipe",
     shell: process.platform === "win32",
@@ -394,7 +397,7 @@ async function step7_start(ports) {
               "app.core.celery_app.celery_app",
               "worker",
               "-Q",
-              "google_maps,bing_maps,places,exports",
+              "google_maps,bing_maps,places,exports,marketing",
               "--loglevel=info",
               "-n",
               `worker${workerNum}@%h`,
@@ -422,7 +425,7 @@ async function step7_start(ports) {
             "app.core.celery_app.celery_app",
             "worker",
             "-Q",
-            "google_maps,bing_maps,places,exports",
+            "google_maps,bing_maps,places,exports,marketing",
             "--loglevel=info",
             `--concurrency=${devConcurrency}`,
           ],
@@ -432,6 +435,23 @@ async function step7_start(ports) {
       onExitReport("worker", worker.child);
       status("worker", `starting (concurrency=${devConcurrency}, logs/worker.log)`);
     }
+
+    const beatEnv = {
+      ...workerEnv,
+      LOG_FILE: path.join(LOG_DIR, "beat-app.log"),
+      REAP_ORPHANED_PLAYWRIGHT_ON_INIT: "0",
+    };
+    const beat = trackChild(
+      "beat",
+      runLogged(
+        "beat",
+        venvPython(),
+        ["-m", "celery", "-A", "app.core.celery_app.celery_app", "beat", "--loglevel=info"],
+        { cwd: BACKEND, env: beatEnv },
+      ),
+    );
+    onExitReport("beat", beat.child);
+    status("beat", "starting scheduler (logs/beat.log)");
   } else {
     status("worker", "skipped (--no-worker)");
   }
