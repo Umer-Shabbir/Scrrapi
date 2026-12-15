@@ -178,7 +178,11 @@ async def test_findymail_provider():
 
     provider = FindymailProvider(api_key="test_findy_key")
     async with httpx.AsyncClient(transport=_mock_transport(handler)) as client:
-        res = await provider.enrich("acmelaw.com", client=client)
+        res = await provider.enrich(
+            "acmelaw.com",
+            decision_makers=[{"name": "Elena Rodriguez", "title": "Managing Partner"}],
+            client=client,
+        )
 
     assert res.emails == ["elena.rodriguez@acmelaw.com"]
     assert res.mobile_phones == ["+15125550166"]

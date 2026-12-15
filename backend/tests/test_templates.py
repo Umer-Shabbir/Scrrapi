@@ -65,4 +65,4 @@ def test_template_dict_formats_last_run_as_isoformat() -> None:
         last_run_at=datetime(2026, 8, 9, 14, 30),
     )
 
-    assert _template_dict(template)["lastRunAt"] == "2026-08-09T14:30:00"
+    assert _template_dict(template)["lastRunAt"] == "2026-08-09T14:30:00Z"

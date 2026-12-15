@@ -1,15 +1,12 @@
-"""Tests for Native Two-Way CRM Sync (HubSpot, GoHighLevel, Pipedrive).
+"""Tests for CRM clients (real HTTP contract via httpx.MockTransport + no mock bypass)."""
 
-Tests:
-- Server-side OAuth2 auth-url & callback token exchange.
-- Direct contact sync with mock clients.
-- Automatic deduplication behavior against existing CRM records.
-- Disconnect lifecycle.
-"""
+from unittest.mock import patch
 
+import httpx
 import pytest
 
 from app.export.crm import (
+    CRMSyncError,
     GoHighLevelClient,
     HubSpotClient,
     PipedriveClient,
@@ -17,93 +14,86 @@ from app.export.crm import (
 )
 
 
-def test_hubspot_mock_sync_new_and_deduplication():
-    client = HubSpotClient(access_token="mock_token_123")
+def test_crm_rejects_empty_token():
+    with pytest.raises(CRMSyncError):
+        HubSpotClient(access_token="")
+    with pytest.raises(CRMSyncError):
+        GoHighLevelClient(access_token="   ")
 
-    # 1. New Contact Sync
-    new_contact = {
-        "name": "Jane Doe",
-        "email": "jane@example.com",
-        "phone": "+1-555-0199",
-        "website": "https://janedoe.com",
-        "company": "Jane Doe LLC"
-    }
-    res = client.sync_contact(new_contact)
+
+def test_hubspot_creates_and_deduplicates_via_real_http():
+    calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append(("POST", url, json))
+        req = httpx.Request("POST", url)
+        if url.endswith("/search"):
+            return httpx.Response(200, json={"results": []}, request=req)
+        return httpx.Response(201, json={"id": "hs-42"}, request=req)
+
+    def fake_patch(url, headers=None, json=None, timeout=None):
+        calls.append(("PATCH", url, json))
+        return httpx.Response(200, json={"id": "hs-99"}, request=httpx.Request("PATCH", url))
+
+    client = HubSpotClient(access_token="test-real-looking-token")
+    with patch("app.export.crm.httpx.post", side_effect=fake_post):
+        res = client.sync_contact({"name": "Jane Doe", "email": "jane@example.com"})
     assert res["status"] == "created"
-    assert res["provider"] == "hubspot"
-    assert not res["deduplicated"]
-    assert "crm_id" in res
+    assert res["crm_id"] == "hs-42"
+    assert res["deduplicated"] is False
 
-    # 2. Existing / Duplicate Contact Sync
-    dup_contact = {
-        "name": "Jane Doe",
-        "email": "jane-existing@example.com",
-        "phone": "+1-555-0199",
-    }
-    dup_res = client.sync_contact(dup_contact)
-    assert dup_res["status"] == "updated"
-    assert dup_res["deduplicated"] is True
+    def fake_search_hit(url, headers=None, json=None, timeout=None):
+        return httpx.Response(
+            200,
+            json={"results": [{"id": "hs-99"}]},
+            request=httpx.Request("POST", url),
+        )
+
+    with (
+        patch("app.export.crm.httpx.post", side_effect=fake_search_hit),
+        patch("app.export.crm.httpx.patch", side_effect=fake_patch),
+    ):
+        dup = client.sync_contact({"name": "Jane Doe", "email": "jane@example.com"})
+    assert dup["status"] == "updated"
+    assert dup["crm_id"] == "hs-99"
+    assert dup["deduplicated"] is True
 
 
-def test_gohighlevel_mock_sync_new_and_deduplication():
-    client = GoHighLevelClient(access_token="mock_token_ghl")
+def test_gohighlevel_uses_real_http_even_if_token_contains_test():
+    def fake_post(url, headers=None, json=None, timeout=None):
+        assert url == "https://services.leadconnectorhq.com/contacts/upsert"
+        return httpx.Response(
+            200,
+            json={"contact": {"id": "ghl-7"}},
+            request=httpx.Request("POST", url),
+        )
 
-    # 1. New Contact
-    new_contact = {
-        "name": "Bob Smith",
-        "email": "bob@example.com",
-        "phone": "+1-555-0200",
-    }
-    res = client.sync_contact(new_contact)
+    client = GoHighLevelClient(access_token="tok_test_abc")
+    with patch("app.export.crm.httpx.post", side_effect=fake_post):
+        res = client.sync_contact({"name": "Bob Smith", "email": "bob@example.com"})
+    assert res["crm_id"] == "ghl-7"
+
+
+def test_pipedrive_creates_person_via_real_http():
+    def fake_get(url, headers=None, params=None, timeout=None):
+        return httpx.Response(200, json={"data": {"items": []}}, request=httpx.Request("GET", url))
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        return httpx.Response(201, json={"data": {"id": 123}}, request=httpx.Request("POST", url))
+
+    client = PipedriveClient(access_token="pd_live_test_token")
+    with (
+        patch("app.export.crm.httpx.get", side_effect=fake_get),
+        patch("app.export.crm.httpx.post", side_effect=fake_post),
+    ):
+        res = client.sync_contact({"name": "Alice", "email": "alice@example.com"})
+    assert res["crm_id"] == "123"
     assert res["status"] == "created"
-    assert res["provider"] == "gohighlevel"
-    assert not res["deduplicated"]
-
-    # 2. Duplicate Contact
-    dup_contact = {
-        "name": "Bob Smith",
-        "email": "bob-existing@example.com",
-        "phone": "+1-555-0200",
-    }
-    dup_res = client.sync_contact(dup_contact)
-    assert dup_res["status"] == "updated"
-    assert dup_res["deduplicated"] is True
-
-
-def test_pipedrive_mock_sync_new_and_deduplication():
-    client = PipedriveClient(access_token="mock_token_pd")
-
-    # 1. New Person
-    new_contact = {
-        "name": "Alice Johnson",
-        "email": "alice@example.com",
-        "phone": "+1-555-0300",
-    }
-    res = client.sync_contact(new_contact)
-    assert res["status"] == "created"
-    assert res["provider"] == "pipedrive"
-    assert not res["deduplicated"]
-
-    # 2. Duplicate Person
-    dup_contact = {
-        "name": "Alice Johnson",
-        "email": "alice-existing@example.com",
-        "phone": "+1-555-0300",
-    }
-    dup_res = client.sync_contact(dup_contact)
-    assert dup_res["status"] == "updated"
-    assert dup_res["deduplicated"] is True
 
 
 def test_crm_factory():
-    hs = get_crm_client("hubspot", "token")
-    assert isinstance(hs, HubSpotClient)
-
-    ghl = get_crm_client("gohighlevel", "token")
-    assert isinstance(ghl, GoHighLevelClient)
-
-    pd = get_crm_client("pipedrive", "token")
-    assert isinstance(pd, PipedriveClient)
-
+    assert isinstance(get_crm_client("hubspot", "token"), HubSpotClient)
+    assert isinstance(get_crm_client("gohighlevel", "token"), GoHighLevelClient)
+    assert isinstance(get_crm_client("pipedrive", "token"), PipedriveClient)
     with pytest.raises(ValueError):
         get_crm_client("unsupported_crm", "token")

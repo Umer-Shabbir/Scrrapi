@@ -18,9 +18,13 @@ def test_is_international_mobile_pattern() -> None:
     assert is_international_mobile_pattern("0612345678") is True
     assert is_international_mobile_pattern("33612345678") is True
 
-    # Spain mobile 612345678
-    assert is_international_mobile_pattern("612345678") is True
+    # Spain mobile requires +34 country code (bare 9-digit rules dropped to avoid collisions)
+    assert is_international_mobile_pattern("612345678") is False
     assert is_international_mobile_pattern("34612345678") is True
+
+    # US/CA 3xx area codes must not be misclassified as Italian mobiles
+    assert is_international_mobile_pattern("3055550199") is False
+    assert is_international_mobile_pattern("393401234567") is True
 
     # Landline pattern (e.g. US landline / normal phone without context)
     assert is_international_mobile_pattern("5125550100") is False
