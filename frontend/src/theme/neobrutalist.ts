@@ -18,6 +18,15 @@ export const color = {
   bg: "#fff9ec",
 } as const;
 
+// High-contrast text variants for use on light surfaces (white / bg / sand).
+// Base accent tokens above are fills; these pass WCAG AA (>= 4.5:1) as text.
+export const textColor = {
+  blue: "#1d4ed8",   // 6.70:1 on white, 6.39:1 on bg
+  pink: "#be123c",   // 6.29:1 on white, 5.99:1 on bg
+  green: "#15803d",  // 5.02:1 on white, 4.78:1 on bg
+  orange: "#b45309", // 5.02:1 on white, 4.79:1 on bg
+} as const;
+
 export const font = {
   head: "'Archivo Black', sans-serif",
   body: "'Space Grotesk', sans-serif",
