@@ -5,7 +5,7 @@
 // per-file glyph swaps.
 
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import { color as colorTokens, font } from "../../theme/neobrutalist";
+import { color as colorTokens, font, textColor } from "../../theme/neobrutalist";
 
 interface InlineWarningProps {
   children: React.ReactNode;
@@ -17,7 +17,7 @@ interface InlineWarningProps {
 }
 
 export default function InlineWarning({ children, tone = "pink", fontSize = 12, fontWeight = 700 }: InlineWarningProps) {
-  const textColor = tone === "pink" ? colorTokens.pink : colorTokens.ink;
+  const textColorValue = tone === "pink" ? textColor.pink : colorTokens.ink;
   return (
     <p
       style={{
@@ -28,10 +28,10 @@ export default function InlineWarning({ children, tone = "pink", fontSize = 12, 
         fontFamily: font.body,
         fontWeight,
         fontSize,
-        color: textColor,
+        color: textColorValue,
       }}
     >
-      <WarningAmberIcon sx={{ fontSize: fontSize + 4, color: textColor, flexShrink: 0 }} />
+      <WarningAmberIcon sx={{ fontSize: fontSize + 4, color: textColorValue, flexShrink: 0 }} />
       <span>{children}</span>
     </p>
   );

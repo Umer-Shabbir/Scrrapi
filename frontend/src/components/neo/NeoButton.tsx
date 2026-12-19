@@ -78,11 +78,11 @@ export default function NeoButton({
     labelColor = color.ink60;
   } else if (variant === "primary") {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.blue, boxShadow: shadow.sm };
-    labelColor = color.white;
+    labelColor = color.ink;
     liftable = true;
   } else if (variant === "destructive") {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.pink, boxShadow: shadow.sm };
-    labelColor = color.white;
+    labelColor = color.ink;
     liftable = true;
   } else {
     style = { ...base, border: `3px solid ${color.ink}`, background: color.white };
