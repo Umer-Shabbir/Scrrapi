@@ -151,6 +151,8 @@ export interface Result {
   painPoints: string | null;
   /** Whether the Google/Bing Maps listing has a "Claim this business" prompt. */
   isUnclaimed: boolean | null;
+  /** Personalized AI outreach snippet generated from business/review context. */
+  aiIcebreaker?: string | null;
   /** "maps listing" | "site crawl" | null -- which stage first supplied the value. */
   phoneSource: string | null;
   emailSource: string | null;
@@ -697,4 +699,812 @@ export interface SystemHealthResponse {
     api: string;
     playwright: string;
   };
+}
+
+// Mirrors /api/lead-sets (backend/app/api/routers/lead_sets.py).
+export type LeadSetColor = "yellow" | "blue" | "green" | "pink" | "purple" | "sand";
+
+export interface LeadSetMembershipRef {
+  id: string;
+  name: string;
+  color: LeadSetColor;
+}
+
+export interface LeadSet {
+  id: string;
+  name: string;
+  description: string | null;
+  color: LeadSetColor;
+  leadsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeadSetSummary {
+  allLeadsCount: number;
+  unassignedCount: number;
+  setsCount: number;
+  jobsCount: number;
+}
+
+export interface LeadSetsResponse {
+  items: LeadSet[];
+  summary: LeadSetSummary;
+}
+
+export interface LeadSetStats {
+  total: number;
+  withEmail: number;
+  withPhone: number;
+  withMobile: number;
+  withWebsite: number;
+  withDecisionMaker: number;
+  unclaimed: number;
+  avgRating: number | null;
+  jobBreakdown: { jobId: string; jobName: string | null; count: number }[];
+}
+
+export interface LeadSetDetail extends LeadSet {
+  stats: LeadSetStats;
+}
+
+export interface MergeStats {
+  added: number;
+  skippedDuplicates: number;
+  replacedOlder: number;
+  totalCount: number;
+}
+
+export interface CreateLeadSetResponse extends LeadSet {
+  mergeStats: MergeStats;
+}
+
+export interface AddMembersResponse extends MergeStats {
+  set: LeadSet;
+}
+
+export interface RemoveMembersResponse {
+  set: LeadSet;
+  removed: number;
+  totalCount: number;
+}
+
+export interface MoveMembersResponse extends MergeStats {
+  sourceSet: LeadSet;
+  targetSet: LeadSet;
+  removedFromSource: number;
+}
+
+export interface SplitSetResponse extends MergeStats {
+  newSet: LeadSet;
+  sourceSet: LeadSet;
+  removedFromSource: number;
+}
+
+export interface MergeSetsResponse {
+  targetSet: LeadSet;
+  mergeStats: MergeStats;
+  deletedSources: number;
+}
+
+export interface LeadRow extends Result {
+  jobName: string | null;
+  jobSource: JobSource | null;
+  score: LeadScore;
+  sets: LeadSetMembershipRef[];
+  dedupeKey: string;
+}
+
+export interface LeadFacetJob {
+  id: string;
+  name: string | null;
+  source: JobSource;
+  status: JobStatus;
+  createdAt: string;
+  leadsCount: number;
+}
+
+export interface LeadFacets {
+  jobs: LeadFacetJob[];
+  categories: string[];
+  cities: string[];
+  states: string[];
+  tags: string[];
+  sentiments: string[];
+  statuses: LeadStatus[];
+}
+
+export type LeadFilterMatch = "all" | "any";
+
+export type LeadFilterFieldType = "text" | "socials" | "number" | "score" | "boolean" | "date";
+
+export type LeadFilterOp =
+  | "is_empty"
+  | "is_not_empty"
+  | "contains"
+  | "not_contains"
+  | "equals"
+  | "not_equals"
+  | "starts_with"
+  | "ends_with"
+  | "eq"
+  | "neq"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "is_true"
+  | "is_false"
+  | "after"
+  | "before"
+  | "on";
+
+export interface LeadFilterRule {
+  id: string;
+  field: string;
+  op: LeadFilterOp;
+  value: string;
+}
+
+export interface LeadFilterSpec {
+  match: LeadFilterMatch;
+  rules: LeadFilterRule[];
+}
+
+export interface LeadIdsResponse {
+  ids: string[];
+  total: number;
+  truncated: boolean;
+}
+
+// ------------------------------------------------------------------ Marketing
+
+export type EmailAccountProvider = "gmail_oauth" | "gmail_smtp" | "smtp_imap";
+export type EmailAccountStatus = "connected" | "error" | "disabled";
+
+export interface EmailAccount {
+  id: string;
+  label: string;
+  provider: EmailAccountProvider;
+  emailAddress: string;
+  senderName: string | null;
+  signatureText: string | null;
+  signatureHtml: string | null;
+  status: EmailAccountStatus;
+  dailySendLimit: number;
+  effectiveDailyLimit: number;
+  minSendIntervalS: number;
+  warmupEnabled: boolean;
+  warmupStartLimit: number;
+  warmupDailyIncrement: number;
+  warmupStartedAt: string | null;
+  bouncePauseThresholdPct: number;
+  pausedReason: string | null;
+  sentTodayCount: number;
+  lastSentAt: string | null;
+  lastVerifiedAt: string | null;
+  lastReplySyncAt: string | null;
+  lastError: string | null;
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpSecurity: string | null;
+  smtpUsername: string | null;
+  imapHost: string | null;
+  imapPort: number | null;
+  imapSecurity: string | null;
+  imapUsername: string | null;
+  hasPassword: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+  subject: string;
+  bodyText: string;
+  bodyHtml: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingToken {
+  token: string;
+  label: string;
+  group: string;
+  example: string;
+}
+
+export interface MarketingConfig {
+  googleOAuthConfigured: boolean;
+  googleRedirectUri: string;
+  defaultDailyLimit: number;
+  defaultMinIntervalS: number;
+}
+
+export type AutomationStatus = "draft" | "active" | "paused" | "stopped" | "completed";
+export type EnrollmentStatus =
+  | "pending"
+  | "active"
+  | "waiting"
+  | "replied"
+  | "bounced"
+  | "suppressed"
+  | "completed"
+  | "failed"
+  | "stopped";
+
+export type AutomationNodeType =
+  | "start"
+  | "send_gmail"
+  | "send_smtp"
+  | "delay"
+  | "condition"
+  | "ab_split"
+  | "webhook"
+  | "update_lead"
+  | "stop"
+  // Enrichment, AI & CRM nodes
+  | "find_website"
+  | "deep_crawl"
+  | "registry_lookup"
+  | "xray_lookup"
+  | "pattern_verify"
+  | "waterfall_enrich"
+  | "check_generic_email"
+  | "verify_email_mx"
+  | "tech_fingerprint"
+  | "site_audit"
+  | "clean_data"
+  | "ai_icebreaker"
+  | "ai_qualifier"
+  | "move_to_lead_set"
+  | "push_crm";
+
+export type ConditionRuleType =
+  | "has_replied"
+  | "not_replied"
+  | "has_bounced"
+  | "reply_contains"
+  | "email_sent_ok"
+  | "email_send_failed"
+  | "emails_sent_gte"
+  | "webhook_succeeded"
+  | "webhook_failed"
+  | "webhook_status_equals"
+  | "webhook_response_contains"
+  | "parent_enriched"
+  | "parent_skipped"
+  | "parent_failed"
+  | "email_is_generic"
+  | "email_is_personal"
+  | "mx_valid"
+  | "mx_invalid"
+  | "site_audit_has_issue"
+  | "site_audit_passed"
+  | "ai_qualified"
+  | "ai_disqualified"
+  | "in_variant"
+  | "has_field"
+  | "field_empty"
+  | "field_contains"
+  | "field_equals"
+  | "tag_contains"
+  | "tag_not_contains"
+  | "status_equals"
+  | "is_unclaimed"
+  | "is_suppressed"
+  | "rating_gte"
+  | "rating_lte"
+  | "reviews_gte"
+  | "score_gte"
+  | "score_lte"
+  | "sentiment_equals";
+
+export interface SendWindow {
+  enabled: boolean;
+  days: number[];
+  startHour: string;
+  endHour: string;
+}
+
+export type BatchDelayUnit = "seconds" | "minutes" | "hours" | "days";
+export type BackpressureMode = "outbox" | "strict_wait";
+
+export interface NodeRuntimeTelemetry {
+  status: "idle" | "processing" | "cooldown" | "paused" | "blocked";
+  paused?: boolean;
+  accepting: boolean;
+  blockReason?: string | null;
+  batchSize: number;
+  batchDelayAmount: number;
+  batchDelayUnit: BatchDelayUnit;
+  batchDelayJitterMin?: number;
+  batchDelayJitterMax?: number;
+  maxOutboxBatches?: number;
+  backpressureMode?: BackpressureMode;
+  batchItemTimeoutMinutes?: number;
+  cooldownUntil: string | null;
+  cooldownRemainingS: number;
+  appliedCooldownSeconds?: number | null;
+  lastBatchCompletedAt: string | null;
+  activeBatchId: string | null;
+  inBatchCount: number;
+  waitingInNodeCount: number;
+  inboxCount: number;
+  inboxBatches: number;
+  outboxCount: number;
+  outboxBatches: number;
+  totalBatchesProcessed: number;
+  totalItemsProcessed: number;
+  totalTimedOutItems?: number;
+  lastBatchCount: number;
+}
+
+export interface EdgeQueueTelemetry {
+  count: number;
+  batches: number;
+}
+
+export interface NodeQueueEntry {
+  enrollmentId: string;
+  leadName: string | null;
+  email: string | null;
+  status: EnrollmentStatus;
+  state: string;
+  batchId: string | null;
+  batchSeq: number;
+  sourceHandle: string;
+  targetNodeId: string;
+  parentNodeId: string | null;
+  nextExecuteAt: string | null;
+  acceptedAt: string | null;
+  enqueuedAt: string;
+}
+
+export interface NodeQueueInspection {
+  nodeId: string;
+  inbox: NodeQueueEntry[];
+  inBatch: NodeQueueEntry[];
+  waitingInNode: NodeQueueEntry[];
+  outbox: NodeQueueEntry[];
+}
+
+export interface AutomationNodeData extends Record<string, unknown> {
+  label?: string;
+  // Per-node batching, jitter, backpressure & timeout (applies to every node)
+  batchSize?: number;
+  batchDelayAmount?: number;
+  batchDelayUnit?: BatchDelayUnit;
+  batchDelayJitterMin?: number;
+  batchDelayJitterMax?: number;
+  maxOutboxBatches?: number;
+  backpressureMode?: BackpressureMode;
+  batchItemTimeoutMinutes?: number;
+  // Send Gmail / Send SMTP
+  accountId?: string;
+  accountIds?: string[];
+  templateId?: string;
+  subject?: string;
+  bodyText?: string;
+  bodyHtml?: string;
+  replyInThread?: boolean;
+  includeUnsubscribeHeader?: boolean;
+  // A/B Split
+  variantAPercent?: number;
+  // Webhook
+  url?: string;
+  method?: "POST" | "PUT" | "PATCH";
+  headersJson?: string;
+  bodyJson?: string;
+  saveResponseFields?: Record<string, string>;
+  // Enrichment / AI / CRM
+  overwrite?: boolean;
+  maxPages?: number;
+  registry?: "auto" | "nppes" | "companies_house" | "opencorporates";
+  provider?: string;
+  titles?: string;
+  onlyIfMissingOrGeneric?: boolean;
+  acceptCatchAll?: boolean;
+  maxCandidates?: number;
+  slowThresholdMs?: number;
+  addIssueTags?: boolean;
+  appendIssuesToPainPoints?: boolean;
+  stripLegalSuffixes?: boolean;
+  titleCaseCity?: boolean;
+  normalizeWebsite?: boolean;
+  normalizePhones?: boolean;
+  criteria?: string;
+  targetLeadSetId?: string;
+  removeFromSource?: boolean;
+  // Delay
+  amount?: number;
+  unit?: "minutes" | "hours" | "days";
+  jitterMinMinutes?: number;
+  jitterMaxMinutes?: number;
+  waitForSendWindow?: boolean;
+  // Condition
+  ruleType?: ConditionRuleType;
+  field?: string;
+  value?: string;
+  waitForReplyHours?: number;
+  // Update Lead
+  setStatus?: LeadStatus | "";
+  addTags?: string[];
+  removeTags?: string[];
+  setSuppressed?: boolean | null;
+}
+
+export interface AutomationGraphNode {
+  id: string;
+  type: AutomationNodeType;
+  position: { x: number; y: number };
+  data: AutomationNodeData;
+}
+
+export interface AutomationGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+  label?: string;
+}
+
+export interface AutomationGraph {
+  nodes: AutomationGraphNode[];
+  edges: AutomationGraphEdge[];
+  viewport?: { x: number; y: number; zoom: number };
+}
+
+export interface GraphValidationIssue {
+  nodeId: string | null;
+  message: string;
+}
+
+export interface GraphValidationResult {
+  valid: boolean;
+  errors: GraphValidationIssue[];
+  warnings: GraphValidationIssue[];
+}
+
+export interface AutomationStats {
+  total: number;
+  pending: number;
+  active: number;
+  waiting: number;
+  replied: number;
+  bounced: number;
+  suppressed: number;
+  completed: number;
+  failed: number;
+  stopped: number;
+  emailsSent: number;
+  stepsExecuted?: number;
+  stepsEnriched?: number;
+  stepsSkipped?: number;
+  stepsFailed?: number;
+  stepsWebhooks?: number;
+  stepsBranched?: number;
+  stepsLeadUpdates?: number;
+  lastActivityAt?: string | null;
+  nodeCounts: Record<string, number>;
+}
+
+export interface Automation {
+  id: string;
+  name: string;
+  description: string | null;
+  leadSetId: string | null;
+  leadSetName: string | null;
+  leadSetColor: string | null;
+  status: AutomationStatus;
+  primaryType?: string;
+  typeTags?: string[];
+  categories?: string[];
+  hasEmailNodes?: boolean;
+  actionNodeCount?: number;
+  autoEnrollNewLeads: boolean;
+  scheduleCron: string | null;
+  timezone: string;
+  sendWindow: SendWindow;
+  stopOnReply: boolean;
+  stopOnBounce: boolean;
+  respectSuppression: boolean;
+  verifyMxBeforeSend: boolean;
+  includeUnsubscribeFooter: boolean;
+  bouncePauseThresholdPct: number;
+  pausedReason: string | null;
+  nextRunAt: string | null;
+  lastSyncedAt: string | null;
+  startedAt: string | null;
+  pausedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  stats: AutomationStats;
+  nodeRuntime?: Record<string, NodeRuntimeTelemetry>;
+  edgeQueues?: Record<string, EdgeQueueTelemetry>;
+  graph?: AutomationGraph;
+  validation?: GraphValidationResult;
+  newlyEnrolled?: number;
+}
+
+export interface AutomationsResponse {
+  items: Automation[];
+  summary: {
+    activeAutomations: number;
+    pausedAutomations?: number;
+    totalAutomations: number;
+    totalEnrolled: number;
+    totalRunning?: number;
+    totalCompleted?: number;
+    totalFailed?: number;
+    totalStepsExecuted?: number;
+    totalEnriched?: number;
+    totalSent: number;
+    totalReplied: number;
+    totalBounced: number;
+  };
+}
+
+export interface AutomationEnrollment {
+  id: string;
+  resultId: string;
+  leadName: string | null;
+  leadCity: string | null;
+  leadStatus: string | null;
+  recipientEmail: string | null;
+  status: EnrollmentStatus;
+  currentNodeId: string | null;
+  queueState?: "inbox" | "outbox" | "in_batch" | "waiting_node" | null;
+  queuedBatchSeq?: number | null;
+  queuedBatchId?: string | null;
+  queueParentNodeId?: string | null;
+  nextExecuteAt: string | null;
+  attempts: number;
+  repliedAt: string | null;
+  bouncedAt: string | null;
+  lastError: string | null;
+  enrolledAt: string;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
+export interface AutomationStepLog {
+  id: string;
+  nodeId: string;
+  nodeType: string;
+  outcome: string;
+  summary: string;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface AutomationMessage {
+  id: string;
+  nodeId: string;
+  direction: "outbound" | "inbound" | "bounce";
+  senderEmail: string | null;
+  recipientEmail: string;
+  subject: string;
+  bodyText?: string;
+  bodyHtml?: string | null;
+  status: string;
+  error: string | null;
+  sentAt: string;
+}
+
+export interface EnrollmentTimelineResponse {
+  enrollment: {
+    id: string;
+    leadName: string | null;
+    recipientEmail: string | null;
+    status: EnrollmentStatus;
+    currentNodeId: string | null;
+    repliedAt: string | null;
+    bouncedAt: string | null;
+    lastError: string | null;
+  };
+  steps: AutomationStepLog[];
+  messages: AutomationMessage[];
+}
+
+export interface SampleLead {
+  id: string;
+  name: string | null;
+  email: string | null;
+  city: string | null;
+  decisionMaker: string | null;
+}
+
+export interface SampleLeadsResponse {
+  totalInSet: number;
+  withEmailCount: number;
+  items: SampleLead[];
+}
+
+export interface PreviewEmailResponse {
+  subject: string;
+  bodyText: string;
+  bodyHtml: string | null;
+  lead: {
+    id: string | null;
+    name: string | null;
+    email: string | null;
+    city: string | null;
+  };
+}
+
+export interface MarketingAlertSettings {
+  webhookUrl: string;
+  alertOnReply: boolean;
+  alertOnAccountError: boolean;
+  alertOnBouncePause: boolean;
+}
+
+export interface EnrichmentKeyStatus {
+  configured: boolean;
+  masked: string | null;
+  group: "xray" | "verifier" | "registry";
+}
+
+export interface EnrichmentKeysResponse {
+  keys: Record<string, EnrichmentKeyStatus>;
+  sharedKeys: {
+    anthropicConfigured: boolean;
+    waterfallProvidersConfigured: string[];
+  };
+}
+
+export interface SimulationStep {
+  nodeId: string;
+  nodeType: string;
+  label: string;
+  action: string;
+  summary: string;
+  batchNote?: string;
+  subject?: string;
+  bodyText?: string;
+  simulatedAt?: string;
+}
+
+export interface SimulationResponse {
+  ok: boolean;
+  error?: string;
+  suppressed?: boolean;
+  lead?: { id: string; name: string | null; email: string | null };
+  trace: SimulationStep[];
+}
+
+export interface MarketingInboxItem {
+  id: string;
+  enrollmentId: string;
+  automationId: string;
+  automationName: string;
+  leadName: string | null;
+  leadCity: string | null;
+  senderEmail: string | null;
+  accountId: string | null;
+  subject: string;
+  bodyText: string;
+  receivedAt: string;
+  readAt: string | null;
+  enrollmentStatus: EnrollmentStatus;
+}
+
+export interface MarketingAnalyticsResponse {
+  overview: {
+    totalAutomations: number;
+    activeAutomations: number;
+    pausedAutomations?: number;
+    draftAutomations?: number;
+    totalEnrolled: number;
+    runningEnrollments?: number;
+    completedEnrollments?: number;
+    failedEnrollments?: number;
+    stoppedEnrollments?: number;
+    suppressedEnrollments?: number;
+    completionRatePct?: number;
+    failureRatePct?: number;
+    totalStepsExecuted?: number;
+    stepsSucceeded?: number;
+    stepsFailed?: number;
+    stepSuccessRatePct?: number;
+    stepsEnriched?: number;
+    stepsSkipped?: number;
+    stepsBranched?: number;
+    stepsWebhooksSent?: number;
+    stepsLeadUpdates?: number;
+    totalSent: number;
+    totalReplied: number;
+    totalBounced: number;
+    replyRatePct: number;
+    bounceRatePct: number;
+  };
+  categories?: {
+    category: string;
+    label: string;
+    flowsCount: number;
+    runs: number;
+    enriched: number;
+    failed: number;
+    successRatePct: number;
+  }[];
+  stepOutcomes?: {
+    outcome: string;
+    count: number;
+    pct: number;
+  }[];
+  nodePerformance?: {
+    nodeType: string;
+    category: string;
+    categoryLabel: string;
+    runs: number;
+    succeeded: number;
+    enriched: number;
+    skipped: number;
+    failed: number;
+    successRatePct: number;
+  }[];
+  dailyActivity?: {
+    date: string;
+    total: number;
+    enriched: number;
+    emailsSent: number;
+    actions: number;
+    failed: number;
+  }[];
+  automations: {
+    id: string;
+    name: string;
+    status: AutomationStatus;
+    primaryType?: string;
+    typeTags?: string[];
+    hasEmailNodes?: boolean;
+    enrolled: number;
+    running?: number;
+    completed: number;
+    failed?: number;
+    stopped?: number;
+    suppressed: number;
+    stepsExecuted?: number;
+    stepsEnriched?: number;
+    stepsFailed?: number;
+    completionRatePct?: number;
+    failureRatePct?: number;
+    lastActivityAt?: string | null;
+    sent: number;
+    replied: number;
+    bounced: number;
+    replyRatePct: number;
+    bounceRatePct: number;
+    pausedReason: string | null;
+  }[];
+  accounts: {
+    id: string;
+    label: string;
+    emailAddress: string;
+    provider: EmailAccountProvider;
+    status: EmailAccountStatus;
+    sentToday: number;
+    effectiveDailyLimit: number;
+    dailySendLimit: number;
+    warmupEnabled: boolean;
+    totalSent: number;
+    totalReplied: number;
+    totalBounced: number;
+    replyRatePct: number;
+    bounceRatePct: number;
+    pausedReason: string | null;
+  }[];
+  abVariants: {
+    variant: string;
+    enrolled: number;
+    sent: number;
+    replied: number;
+    bounced: number;
+    replyRatePct: number;
+    bounceRatePct: number;
+  }[];
 }
