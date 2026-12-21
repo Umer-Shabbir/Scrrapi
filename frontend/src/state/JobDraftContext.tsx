@@ -8,7 +8,7 @@
 // postal code, and the ZIP has to survive all the way to `create_job` so the
 // results it produces can be attributed back to it.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { JobSource, LocationTarget } from "../types";
 
@@ -134,6 +134,8 @@ function loadDraft(): JobDraft {
 
 export function JobDraftProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<JobDraft>(loadDraft);
+  const draftRef = useRef<JobDraft>(draft);
+  draftRef.current = draft;
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
@@ -142,23 +144,25 @@ export function JobDraftProvider({ children }: { children: ReactNode }) {
   // Each adder returns the count actually added so the calling page can say
   // "added 3 of 10" rather than claiming it took everything in the file.
   const addKeywords = useCallback((values: string[]) => {
-    let added = 0;
-    setDraft((prev) => {
-      const keywords = mergeKeywords(prev.keywords, values);
-      added = keywords.length - prev.keywords.length;
-      return { ...prev, keywords };
-    });
+    const prev = draftRef.current;
+    const keywords = mergeKeywords(prev.keywords, values);
+    const added = keywords.length - prev.keywords.length;
+    if (added > 0) {
+      const next = { ...prev, keywords };
+      draftRef.current = next;
+      setDraft(next);
+    }
     return added;
   }, []);
 
   const addLocations = useCallback((values: LocationTarget[], mode: QueueMode = "append") => {
-    let added = 0;
-    setDraft((prev) => {
-      const base = mode === "replace" ? [] : prev.locations;
-      const locations = mergeLocations(base, values);
-      added = locations.length - base.length;
-      return { ...prev, locations };
-    });
+    const prev = draftRef.current;
+    const base = mode === "replace" ? [] : prev.locations;
+    const locations = mergeLocations(base, values);
+    const added = locations.length - base.length;
+    const next = { ...prev, locations };
+    draftRef.current = next;
+    setDraft(next);
     return added;
   }, []);
 
