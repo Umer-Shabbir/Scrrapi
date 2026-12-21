@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 
 export default function RequireAuth({ children }: { children: ReactNode }) {
-  const { token, ready } = useAuth();
+  const { token, user, ready, authError, retryAuth, signOut } = useAuth();
   const location = useLocation();
 
   // A token in localStorage isn't proof of a live session -- wait for /api/auth/me
@@ -22,6 +22,25 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
 
   if (!token) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  }
+
+  if (!user && authError) {
+    return (
+      <Box sx={{ display: "grid", placeItems: "center", minHeight: "100vh", p: 3 }}>
+        <Box sx={{ maxWidth: 420, border: "3px solid #111111", p: 3, bgcolor: "#FFFFFF", boxShadow: "6px 6px 0px #111111" }}>
+          <Box sx={{ fontWeight: 700, fontSize: 16, mb: 1 }}>Unable to verify your session</Box>
+          <Box sx={{ fontSize: 13, color: "#555555", mb: 2 }}>{authError}</Box>
+          <Box sx={{ display: "flex", gap: 1.5 }}>
+            <Box component="button" type="button" onClick={retryAuth} sx={{ border: "2px solid #111111", bgcolor: "#FFE600", px: 2, py: 1, fontWeight: 700, cursor: "pointer" }}>
+              Retry
+            </Box>
+            <Box component="button" type="button" onClick={signOut} sx={{ border: "2px solid #111111", bgcolor: "#FFFFFF", px: 2, py: 1, fontWeight: 700, cursor: "pointer" }}>
+              Sign out
+            </Box>
+          </Box>
+        </Box>
+      </Box>
+    );
   }
 
   return <>{children}</>;

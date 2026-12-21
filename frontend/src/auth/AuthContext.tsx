@@ -18,6 +18,9 @@ interface AuthContextValue {
   license: License | null;
   /** True once /api/auth/me has answered — gates the redirect in RequireAuth. */
   ready: boolean;
+  /** Non-401 error loading /api/auth/me (e.g. API offline or 500). */
+  authError: string | null;
+  retryAuth: () => void;
   signIn: (email: string, password: string) => Promise<SignInResult>;
   verifyTotp: (loginToken: string, code: string) => Promise<void>;
   signOut: () => void;
@@ -78,11 +81,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: userQuery.data ?? null,
       license: licenseQuery.data ?? null,
       ready: !token || !userQuery.isLoading,
+      authError: userQuery.isError
+        ? (userQuery.error instanceof Error ? userQuery.error.message : "Could not verify session")
+        : null,
+      retryAuth: () => {
+        void userQuery.refetch();
+      },
       signIn,
       verifyTotp,
       signOut,
     }),
-    [token, userQuery.data, userQuery.isLoading, licenseQuery.data, signIn, verifyTotp, signOut],
+    [token, userQuery.data, userQuery.isLoading, userQuery.isError, userQuery.error, userQuery.refetch, licenseQuery.data, signIn, verifyTotp, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

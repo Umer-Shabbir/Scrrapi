@@ -276,15 +276,18 @@ export default function Login() {
     return () => clearInterval(id);
   }, [fieldError?.code]);
 
-  if (token) return <Navigate to="/" replace />;
-
   const locked = fieldError?.code === "account_locked";
   const lockedUntilMs = fieldError?.lockedUntil ? new Date(fieldError.lockedUntil).getTime() : 0;
   const lockRemainingMs = lockedUntilMs - now;
-  if (locked && lockRemainingMs <= 0 && fieldError) {
-    // Cooldown elapsed client-side -- let the next real submit re-check with the server.
-    setFieldError(null);
-  }
+
+  useEffect(() => {
+    if (locked && lockRemainingMs <= 0 && fieldError) {
+      // Cooldown elapsed client-side -- let the next real submit re-check with the server.
+      setFieldError(null);
+    }
+  }, [locked, lockRemainingMs, fieldError]);
+
+  if (token) return <Navigate to="/" replace />;
 
   async function handleCredentialsSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -456,7 +459,8 @@ export default function Login() {
                     inputMode="numeric"
                     maxLength={1}
                     sx={{
-                      width: 56,
+                      flex: 1,
+                      minWidth: 0,
                       height: 56,
                       textAlign: "center",
                       border: `3px solid ${totpError ? pink : ink}`,
@@ -479,7 +483,7 @@ export default function Login() {
               <PrimaryButton label="VERIFY" loading={busy} disabled={totpDigits.some((d) => !d)} />
             </Box>
 
-            <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%" }}>
+            <Box sx={{ display: "flex", justifyContent: "flex-start", width: "100%" }}>
               <Box
                 component="button"
                 type="button"
@@ -487,13 +491,6 @@ export default function Login() {
                 sx={{ border: "none", bgcolor: "transparent", p: 0, cursor: "pointer", fontFamily: fontBody, fontWeight: 700, fontSize: 11, color: ink60 }}
               >
                 BACK
-              </Box>
-              <Box
-                component="button"
-                type="button"
-                sx={{ border: "none", bgcolor: "transparent", p: 0, cursor: "pointer", fontFamily: fontBody, fontWeight: 700, fontSize: 11, color: blue }}
-              >
-                RESEND CODE
               </Box>
             </Box>
           </>
