@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import NeoButton from "./neo/NeoButton";
 import NeoCheckbox from "./neo/NeoCheckbox";
 import { SkeletonTable } from "./neo/Skeleton";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import type { Result } from "../types";
 
 interface Column {
@@ -34,6 +34,11 @@ interface Props {
   /** Opens the Lead Detail drawer for the clicked row. Cell-level links stop
    * propagation, so this only fires for a click on open row space. */
   onRowClick?: (result: Result) => void;
+
+  /** Optional multi-select support (used by Results page to add leads to Sets). */
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string) => void;
+  onToggleSelectAllPage?: () => void;
 
   // Server-backed pagination (all optional so a caller can still render a
   // bare unpaged slice, e.g. tests).
@@ -62,7 +67,7 @@ function cellLink(value: string | null, href: (v: string) => string): React.Reac
       rel="noreferrer noopener"
       onClick={(e) => e.stopPropagation()}
       style={{
-        color: color.blue,
+        color: textColor.blue,
         fontFamily: font.body,
         fontSize: 12,
         textDecoration: "none",
@@ -97,7 +102,7 @@ function cellValues(value: string | null, href: (v: string) => string): React.Re
         target="_blank"
         rel="noreferrer noopener"
         onClick={(e) => e.stopPropagation()}
-        style={{ color: color.blue, fontFamily: font.body, fontSize: 12, textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+        style={{ color: textColor.blue, fontFamily: font.body, fontSize: 12, textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
       >
         {first}
       </a>
@@ -273,12 +278,18 @@ export default function ResultsGrid({
   results,
   loading,
   onRowClick,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAllPage,
   page = 1,
   pageSize = 50,
   total,
   onPageChange,
   onPageSizeChange,
 }: Props) {
+  const selectable = Boolean(selectedIds && onToggleSelect);
+  const allPageSelected =
+    selectable && results.length > 0 && results.every((row) => selectedIds!.has(row.id));
   const [visible, setVisible] = useState<Set<string>>(new Set());
   // Only the first reveal is automatic; after that the column picker is the
   // user's, and a later page of rows must not undo what they hid.
@@ -326,6 +337,23 @@ export default function ResultsGrid({
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
             <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr style={{ background: color.sand }}>
+                {selectable && (
+                  <th
+                    style={{
+                      width: 40,
+                      padding: "10px 8px 10px 12px",
+                      position: "sticky",
+                      left: 0,
+                      background: color.sand,
+                      zIndex: 3,
+                    }}
+                  >
+                    <NeoCheckbox
+                      checked={allPageSelected}
+                      onChange={onToggleSelectAllPage}
+                    />
+                  </th>
+                )}
                 {columns.map((col) => (
                   <th
                     key={col.field}
@@ -342,7 +370,7 @@ export default function ResultsGrid({
                       whiteSpace: "nowrap",
                       ...(col.field === "name" ? {
                         position: "sticky",
-                        left: 0,
+                        left: selectable ? 40 : 0,
                         background: color.sand,
                         borderRight: `2px solid ${color.ink}`,
                         zIndex: 2,
@@ -357,24 +385,45 @@ export default function ResultsGrid({
             <tbody>
               {!loading && results.length === 0 && (
                 <tr>
-                  <td colSpan={columns.length} style={{ padding: "32px 16px", textAlign: "center", fontFamily: font.body, fontSize: 13, color: color.ink60 }}>
+                  <td colSpan={columns.length + (selectable ? 1 : 0)} style={{ padding: "32px 16px", textAlign: "center", fontFamily: font.body, fontSize: 13, color: color.ink60 }}>
                     No leads yet.
                   </td>
                 </tr>
               )}
 
               {!loading &&
-                results.map((result, i) => (
+                results.map((result, i) => {
+                  const rowSelected = selectable && selectedIds!.has(result.id);
+                  const rowBg = rowSelected ? "#eef3ff" : color.white;
+                  return (
                   <tr
                     key={result.id}
                     className="neo-row-enter"
                     onClick={onRowClick ? () => onRowClick(result) : undefined}
                     style={{
                       borderTop: `1px solid ${color.rule}`,
+                      background: rowBg,
                       cursor: onRowClick ? "pointer" : undefined,
                       ["--neo-delay" as string]: `${Math.min(i, 12) * 24}ms`,
                     }}
                   >
+                    {selectable && (
+                      <td
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleSelect!(result.id);
+                        }}
+                        style={{
+                          padding: "10px 8px 10px 12px",
+                          position: "sticky",
+                          left: 0,
+                          backgroundColor: rowBg,
+                          zIndex: 2,
+                        }}
+                      >
+                        <NeoCheckbox checked={rowSelected} />
+                      </td>
+                    )}
                     {columns.map((col) => (
                       <td
                         key={col.field}
@@ -389,8 +438,8 @@ export default function ResultsGrid({
                           whiteSpace: "nowrap",
                           ...(col.field === "name" ? {
                             position: "sticky",
-                            left: 0,
-                            backgroundColor: color.white,
+                            left: selectable ? 40 : 0,
+                            backgroundColor: rowBg,
                             borderRight: `2px solid ${color.ink}`,
                             zIndex: 1,
                           } : {})
@@ -400,7 +449,8 @@ export default function ResultsGrid({
                       </td>
                     ))}
                   </tr>
-                ))}
+                  );
+                })}
             </tbody>
           </table>
         </div>

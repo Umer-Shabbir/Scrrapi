@@ -35,10 +35,11 @@ import NeoButton from "../components/neo/NeoButton";
 import NeoStatusBadge from "../components/neo/NeoStatusBadge";
 import InlineWarning from "../components/neo/InlineWarning";
 import ResultsGrid from "../components/ResultsGrid";
+import { AddToSetModal } from "../components/leadsets/LeadSetModals";
 import { useJobSocket } from "../hooks/useJobSocket";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
-import type { JobDetail, JobStatus, Page, Result } from "../types";
+import { color, font, shadow } from "../theme/neobrutalist";
+import type { JobDetail, JobStatus, LeadSet, LeadSetsResponse, Page, Result } from "../types";
 
 const DEFAULT_PAGE_SIZE = 50;
 const LIVE_STATUSES = new Set(["queued", "running", "paused"]);
@@ -141,6 +142,14 @@ export default function Results() {
   const [tab, setTab] = useState<Tab>("Leads");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [setModalScope, setSetModalScope] = useState<"job" | "selected" | null>(null);
+  const [setNotice, setSetNotice] = useState<{ text: string; setId?: string } | null>(null);
+
+  const leadSetsQuery = useQuery({
+    queryKey: ["lead-sets"],
+    queryFn: () => api.get<LeadSetsResponse>("/api/lead-sets/"),
+  });
 
   const jobQuery = useQuery({
     queryKey: ["job", jobId],
@@ -210,8 +219,15 @@ export default function Results() {
             Job #{jobId?.slice(0, 8)}{job?.createdAt && ` · started ${new Date(job.createdAt).toLocaleString()}`}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           {job && <JobControls job={job} onDeleted={() => navigate("/")} />}
+          <NeoButton
+            variant="secondary"
+            onClick={() => setSetModalScope("job")}
+            disabled={resultsCount === 0}
+          >
+            + Add to Set
+          </NeoButton>
           <NeoButton variant="secondary" onClick={() => navigate(`/export/${jobId}`)} disabled={resultsCount === 0}>
             Export
           </NeoButton>
@@ -286,11 +302,107 @@ export default function Results() {
         ))}
       </div>
 
+      {setNotice && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            background: color.green,
+            border: `2px solid ${color.ink}`,
+            padding: "10px 14px",
+            marginBottom: 16,
+            fontFamily: font.body,
+            fontWeight: 700,
+            fontSize: 12.5,
+            color: color.ink,
+          }}
+        >
+          <span>{setNotice.text}</span>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            {setNotice.setId && (
+              <button
+                type="button"
+                onClick={() => navigate(`/lead-sets/${setNotice.setId}`)}
+                style={{
+                  border: `2px solid ${color.ink}`,
+                  background: color.white,
+                  padding: "3px 10px",
+                  fontFamily: font.body,
+                  fontWeight: 700,
+                  fontSize: 11,
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                  color: color.ink,
+                }}
+              >
+                Open Set →
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSetNotice(null)}
+              style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 700, color: color.ink }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === "Leads" && selectedIds.size > 0 && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+            background: color.yellow,
+            border: `3px solid ${color.ink}`,
+            boxShadow: shadow.sm,
+            padding: "10px 14px",
+            marginBottom: 12,
+          }}
+        >
+          <span style={{ fontFamily: font.head, fontSize: 13, color: color.ink }}>
+            {selectedIds.size} SELECTED
+          </span>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <NeoButton variant="primary" size="sm" onClick={() => setSetModalScope("selected")}>
+              + Add Selected to Set
+            </NeoButton>
+            <NeoButton variant="secondary" size="sm" onClick={() => setSelectedIds(new Set())}>
+              Clear
+            </NeoButton>
+          </div>
+        </div>
+      )}
+
       {tab === "Leads" && (
         <ResultsGrid
           results={rows}
           loading={resultsQuery.isLoading}
           onRowClick={(result) => navigate(`/results/${jobId}/lead/${result.id}`)}
+          selectedIds={selectedIds}
+          onToggleSelect={(id) =>
+            setSelectedIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            })
+          }
+          onToggleSelectAllPage={() =>
+            setSelectedIds((prev) => {
+              const next = new Set(prev);
+              const allIn = rows.length > 0 && rows.every((r) => next.has(r.id));
+              if (allIn) rows.forEach((r) => next.delete(r.id));
+              else rows.forEach((r) => next.add(r.id));
+              return next;
+            })
+          }
           page={page}
           pageSize={pageSize}
           total={total}
@@ -298,6 +410,23 @@ export default function Results() {
           onPageSizeChange={(size) => {
             setPageSize(size);
             setPage(1);
+          }}
+        />
+      )}
+      {setModalScope && jobId && (
+        <AddToSetModal
+          sets={leadSetsQuery.data?.items ?? []}
+          jobIds={setModalScope === "job" ? [jobId] : []}
+          resultIds={setModalScope === "selected" ? Array.from(selectedIds) : []}
+          titleOverride={
+            setModalScope === "job"
+              ? `Add Job Leads to Set`
+              : `Add ${selectedIds.size} Selected Leads to Set`
+          }
+          onClose={() => setSetModalScope(null)}
+          onDone={(msg, targetSet?: LeadSet) => {
+            setSelectedIds(new Set());
+            setSetNotice({ text: msg, setId: targetSet?.id });
           }}
         />
       )}
