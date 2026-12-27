@@ -140,3 +140,27 @@ def test_at_sign_html_entity_is_normalized() -> None:
     html = "<p>info&#64;business.co</p>"
 
     assert extract_first_valid_email(html) == "info@business.co"
+
+
+def test_adversarial_inputs_do_not_backtrack() -> None:
+    """Long alnum/digit/whitespace runs must finish in linear time, not freeze the GIL."""
+    import time
+
+    samples = [
+        "1" * 100_000 + "!",
+        "a" * 100_000 + "!",
+        "a" * 2_000 + " " * 2_000 + "at" + " " * 2_000 + "b" * 2_000 + "!",
+        "a@" + "a." * 20_000 + "!",
+        "<script>" + "a" * 50_000 + "</script><p>ok@business.co</p>",
+    ]
+    start = time.monotonic()
+    for sample in samples:
+        extract_emails(sample)
+    assert time.monotonic() - start < 1.0
+    assert extract_first_valid_email(samples[-1]) == "ok@business.co"
+
+
+def test_additional_obfuscated_variants() -> None:
+    assert extract_first_valid_email("<p>info [ at ] business [ dot ] co</p>") == "info@business.co"
+    assert extract_first_valid_email("<p>info at business [dot] co</p>") == "info@business.co"
+    assert extract_first_valid_email("<p>info@business[dot]co</p>") == "info@business.co"

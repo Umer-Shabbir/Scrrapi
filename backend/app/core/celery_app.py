@@ -1,6 +1,7 @@
 """Celery application instance, shared by API (task dispatch) and worker processes."""
 
 import logging
+import os
 import subprocess
 import sys
 
@@ -91,27 +92,31 @@ def _reap_orphaned_playwright_drivers(**_kwargs: object) -> None:
     browser wedges past the hard ceiling -- that's the intended backstop, but a
     SIGKILL skips every `finally: await browser.close()` in the scraper code, so
     the Chromium the dead task launched (and its Node "run-driver" host process)
-    is orphaned instead of reaped. Nothing inside that dead process can clean up
-    after itself; the next thing that can is this worker starting back up. Best
-    effort only -- if this fails or no matches exist, that's fine, it just means
-    there was nothing to sweep.
+    is orphaned instead of reaped.
+
+    Only *truly orphaned* drivers (whose parent process is no longer alive) are
+    terminated so multiple worker processes running in parallel never kill each
+    other's active browsers. Set `REAP_ORPHANED_PLAYWRIGHT_ON_INIT=0` when a
+    supervisor already swept orphans once before launching multiple workers.
     """
+    if os.environ.get("REAP_ORPHANED_PLAYWRIGHT_ON_INIT", "1") == "0":
+        return
+
     logger = logging.getLogger("app.worker")
     try:
         if sys.platform == "win32":
-            # Playwright's Node driver process is invoked as
-            # ".../playwright/driver/node.exe .../cli.js run-driver"; match on the
-            # driver path so this only ever touches Playwright's own processes,
-            # never an unrelated node.exe (e.g. the frontend dev server).
+            # Query Playwright driver processes and terminate only those whose
+            # ParentProcessId no longer exists.
+            ps_script = (
+                "$live = @{}; "
+                "Get-Process | ForEach-Object { $live[$_.Id] = $true }; "
+                "Get-CimInstance Win32_Process | "
+                "Where-Object { $_.CommandLine -like '*playwright*driver*run-driver*' "
+                "-and -not $live.ContainsKey([int]$_.ParentProcessId) } | "
+                "Select-Object -ExpandProperty ProcessId"
+            )
             result = subprocess.run(
-                [
-                    "wmic",
-                    "process",
-                    "where",
-                    "CommandLine like '%playwright%driver%run-driver%'",
-                    "get",
-                    "ProcessId",
-                ],
+                ["powershell", "-NoProfile", "-Command", ps_script],
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -126,8 +131,9 @@ def _reap_orphaned_playwright_drivers(**_kwargs: object) -> None:
             if pids:
                 logger.info("reaped orphaned playwright drivers", extra={"count": len(pids)})
         else:
+            # On POSIX, orphaned child processes are reparented to PID 1.
             result = subprocess.run(
-                ["pgrep", "-f", "playwright.*driver.*run-driver"],
+                ["pgrep", "-P", "1", "-f", "playwright.*driver.*run-driver"],
                 capture_output=True,
                 text=True,
                 timeout=15,

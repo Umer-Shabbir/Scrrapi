@@ -11,6 +11,7 @@
 // four processes running.
 import { existsSync, copyFileSync, readFileSync, appendFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import {
   ROOT,
@@ -346,41 +347,91 @@ async function step7_start(ports) {
   status("api", "ready");
 
   if (!noWorker) {
-    // Celery's prefork pool doesn't run on Windows; --pool=threads with a
-    // fixed ceiling is what lets the Settings-page concurrency slider stay
-    // the only live control (see backend/.env.example's note on this).
-    // The ceiling itself must stay well below the thread pool's max, though:
-    // each thread that actually picks up a scrape task launches its own
-    // headless Chromium, and 64 of those at once exhausts a dev machine's
-    // RAM/page file (see logs/worker.log's "JavaScript heap out of memory" /
-    // "paging file is too small" incidents). Override with
-    // CELERY_DEV_CONCURRENCY if a bigger box can take more.
-    const devConcurrency = process.env.CELERY_DEV_CONCURRENCY || "8";
-    const poolArgs =
-      process.platform === "win32"
-        ? ["--pool=threads", `--concurrency=${devConcurrency}`]
-        : [`--concurrency=${devConcurrency}`];
-    const worker = trackChild(
-      "worker",
-      runLogged(
+    // Celery's prefork pool doesn't run on Windows, and a single `--pool=threads`
+    // process is pinned to one CPU core by Python's GIL (where one wedged or
+    // CPU-heavy task stalls every slot and ignores Celery's task_time_limit).
+    // On Windows we therefore spread the concurrency across multiple independent
+    // Celery worker OS processes -- one per CPU core up to total concurrency --
+    // so the workload uses all CPU cores and isolates faults per process.
+    // Override with CELERY_DEV_CONCURRENCY (total slots) and CELERY_DEV_WORKERS
+    // (number of OS worker processes).
+    const devConcurrency = Math.max(1, Number(process.env.CELERY_DEV_CONCURRENCY || "8"));
+    if (process.platform === "win32") {
+      reapOrphanedPlaywrightDriversWin32();
+      const cpuCount =
+        typeof os.availableParallelism === "function"
+          ? os.availableParallelism()
+          : Math.max(1, os.cpus().length);
+      const workerCount = Math.max(
+        1,
+        Number(process.env.CELERY_DEV_WORKERS || Math.min(cpuCount, devConcurrency)),
+      );
+      const baseSlots = Math.floor(devConcurrency / workerCount);
+      const extraSlots = devConcurrency % workerCount;
+
+      for (let i = 0; i < workerCount; i++) {
+        const workerNum = i + 1;
+        const slots = baseSlots + (i < extraSlots ? 1 : 0);
+        if (slots <= 0) continue;
+        const label = `worker-${workerNum}`;
+        const perWorkerEnv = {
+          ...workerEnv,
+          LOG_FILE: path.join(LOG_DIR, `${label}-app.log`),
+          // Orphans were swept once above; don't let sibling workers race on startup.
+          REAP_ORPHANED_PLAYWRIGHT_ON_INIT: "0",
+        };
+        const poolArgs =
+          slots === 1 ? ["--pool=solo"] : ["--pool=threads", `--concurrency=${slots}`];
+        const worker = trackChild(
+          label,
+          runLogged(
+            label,
+            venvPython(),
+            [
+              "-m",
+              "celery",
+              "-A",
+              "app.core.celery_app.celery_app",
+              "worker",
+              "-Q",
+              "google_maps,bing_maps,places,exports",
+              "--loglevel=info",
+              "-n",
+              `worker${workerNum}@%h`,
+              ...poolArgs,
+            ],
+            { cwd: BACKEND, env: perWorkerEnv },
+          ),
+        );
+        onExitReport(label, worker.child);
+      }
+      status(
         "worker",
-        venvPython(),
-        [
-          "-m",
-          "celery",
-          "-A",
-          "app.core.celery_app.celery_app",
+        `starting ${workerCount} OS worker process(es) (total concurrency=${devConcurrency}, cpus=${cpuCount}, logs/worker-*.log)`,
+      );
+    } else {
+      const worker = trackChild(
+        "worker",
+        runLogged(
           "worker",
-          "-Q",
-          "google_maps,bing_maps,places,exports",
-          "--loglevel=info",
-          ...poolArgs,
-        ],
-        { cwd: BACKEND, env: workerEnv },
-      ),
-    );
-    onExitReport("worker", worker.child);
-    status("worker", "starting (logs/worker.log)");
+          venvPython(),
+          [
+            "-m",
+            "celery",
+            "-A",
+            "app.core.celery_app.celery_app",
+            "worker",
+            "-Q",
+            "google_maps,bing_maps,places,exports",
+            "--loglevel=info",
+            `--concurrency=${devConcurrency}`,
+          ],
+          { cwd: BACKEND, env: workerEnv },
+        ),
+      );
+      onExitReport("worker", worker.child);
+      status("worker", `starting (concurrency=${devConcurrency}, logs/worker.log)`);
+    }
   } else {
     status("worker", "skipped (--no-worker)");
   }
@@ -409,6 +460,34 @@ async function step7_start(ports) {
   status("dev", `API   http://localhost:${ports.api}/docs`);
   status("dev", "Login dev@local.test / devpassword");
   status("dev", "Ctrl-C to stop. Full logs are under logs/*.log.");
+}
+
+function reapOrphanedPlaywrightDriversWin32() {
+  try {
+    const psScript =
+      "$live = @{}; " +
+      "Get-Process | ForEach-Object { $live[$_.Id] = $true }; " +
+      "Get-CimInstance Win32_Process | " +
+      "Where-Object { $_.CommandLine -like '*playwright*driver*run-driver*' " +
+      "-and -not $live.ContainsKey([int]$_.ParentProcessId) } | " +
+      "Select-Object -ExpandProperty ProcessId";
+    const res = spawnSync("powershell", ["-NoProfile", "-Command", psScript], {
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    const pids = (res.stdout || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => /^\d+$/.test(line));
+    for (const pid of pids) {
+      spawnSync("taskkill", ["/PID", pid, "/T", "/F"], { stdio: "ignore", timeout: 10_000 });
+    }
+    if (pids.length > 0) {
+      status("worker", `reaped ${pids.length} orphaned playwright driver(s)`);
+    }
+  } catch {
+    // best effort only
+  }
 }
 
 function openBrowser(url) {

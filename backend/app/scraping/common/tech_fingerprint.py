@@ -28,7 +28,10 @@ REQUEST_TIMEOUT = 10.0
 # Each signature is a (display name, compiled pattern) pair. Matched against
 # raw HTML, case-insensitively. Order is display order.
 _SIGNATURES: list[tuple[str, re.Pattern[str]]] = [
-    ("WordPress", re.compile(r"wp-content/|wp-includes/|generator[^>]*wordpress", re.IGNORECASE)),
+    (
+        "WordPress",
+        re.compile(r"wp-content/|wp-includes/|generator[^>]{0,256}wordpress", re.IGNORECASE),
+    ),
     ("Shopify", re.compile(r"cdn\.shopify\.com|shopify-section", re.IGNORECASE)),
     ("Wix", re.compile(r"static\.wixstatic\.com|wix\.com", re.IGNORECASE)),
     ("Squarespace", re.compile(r"squarespace\.com|static1\.squarespace", re.IGNORECASE)),

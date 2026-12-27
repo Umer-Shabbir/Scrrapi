@@ -31,8 +31,15 @@ MAILTO_RE = re.compile(r'href=["\']mailto:([^"\'?]+)', re.IGNORECASE)
 
 # Deliberately permissive -- this regex just needs to find candidates in raw
 # HTML/text without missing anything RFC-legal-ish. `is_valid_email` does the
-# real validation on whatever it turns up.
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+# real validation on whatever it turns up. Lookbehind + RFC-length bounds prevent
+# O(N^2) backtracking on long unbroken runs (base64 blobs, minified JS, etc.).
+EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+\-])"
+    r"[A-Za-z0-9._%+\-]{1,64}"
+    r"@[A-Za-z0-9.\-]{1,253}"
+    r"\.[A-Za-z]{2,63}"
+    r"(?![A-Za-z])"
+)
 
 # Retina asset filenames (`logo@2x.png`, `banner@3x.jpg`) are syntactically
 # indistinguishable from an email address: `name@2x.png` parses as local-part
@@ -75,20 +82,35 @@ CFEMAIL_RE = re.compile(
 # Hand-rolled obfuscation. Both forms below require at least one bracketed
 # separator: matching a bare " at " / " dot " would turn ordinary prose
 # ("meet at reception dot" ...) into email addresses on half the pages crawled.
-_LOCAL = r"[A-Za-z0-9._%+\-]+"
+#
+# All patterns use a local-part lookbehind, RFC-bounded lengths, and disjoint
+# whitespace/bracket separators to stay linear-time on adversarial HTML (without
+# those guards, nested `\s*{_OPEN}?\s*` causes catastrophic backtracking that
+# freezes the Python GIL on a single page).
+_LOCAL = r"[A-Za-z0-9._%+\-]{1,64}"
+_DOMAIN_LABEL = r"[A-Za-z0-9.\-]{1,253}"
+_TLD = r"[A-Za-z]{2,63}"
 _OPEN = r"[\[\(\{]"
 _CLOSE = r"[\]\)\}]"
+_AT_SEP = (
+    rf"(?:[ \t]{{0,3}}{_OPEN}[ \t]{{0,2}}(?:@|at)[ \t]{{0,2}}{_CLOSE}[ \t]{{0,3}}"
+    rf"|[ \t]{{0,2}}@[ \t]{{0,2}}"
+    rf"|[ \t]{{1,2}}at[ \t]{{1,2}})"
+)
+_BRACKETED_AT = rf"[ \t]{{0,3}}{_OPEN}[ \t]{{0,2}}(?:@|at)[ \t]{{0,2}}{_CLOSE}[ \t]{{0,3}}"
+_BRACKETED_DOT = (
+    rf"[ \t]{{0,3}}{_OPEN}[ \t]{{0,2}}(?:\.|dot|punkt|punto)[ \t]{{0,2}}{_CLOSE}[ \t]{{0,3}}"
+)
 
 OBFUSCATED_RES = [
     # info [at] example [dot] com  /  info (at) example (punkt) de
     re.compile(
-        rf"({_LOCAL})\s*{_OPEN}?\s*(?:@|at)\s*{_CLOSE}?\s*"
-        rf"([A-Za-z0-9.\-]+)\s*{_OPEN}\s*(?:\.|dot|punkt|punto)\s*{_CLOSE}\s*([A-Za-z]{{2,}})",
+        rf"(?<![A-Za-z0-9._%+\-])({_LOCAL}){_AT_SEP}({_DOMAIN_LABEL}){_BRACKETED_DOT}({_TLD})(?![A-Za-z])",
         re.IGNORECASE,
     ),
     # info [at] example.com -- the domain half written out normally
     re.compile(
-        rf"({_LOCAL})\s*{_OPEN}\s*(?:@|at)\s*{_CLOSE}\s*([A-Za-z0-9.\-]+\.[A-Za-z]{{2,}})",
+        rf"(?<![A-Za-z0-9._%+\-])({_LOCAL}){_BRACKETED_AT}({_DOMAIN_LABEL}\.{_TLD})(?![A-Za-z])",
         re.IGNORECASE,
     ),
 ]

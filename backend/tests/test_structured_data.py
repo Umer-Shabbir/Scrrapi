@@ -48,3 +48,12 @@ def test_page_without_structured_data_yields_nothing() -> None:
         "phones": [],
         "socials": [],
     }
+
+
+def test_many_unclosed_json_ld_tags_stay_linear() -> None:
+    import time
+
+    html = '<script type="application/ld+json">' * 2_000
+    start = time.monotonic()
+    assert extract_structured_contacts(html) == {"emails": [], "phones": [], "socials": []}
+    assert time.monotonic() - start < 0.5

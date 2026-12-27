@@ -14,10 +14,31 @@ import json
 import re
 from typing import Any
 
-JSON_LD_RE = re.compile(
-    r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
-    re.IGNORECASE | re.DOTALL,
+JSON_LD_OPEN_RE = re.compile(
+    r'<script[^>]{0,512}type=["\']application/ld\+json["\'][^>]{0,512}>',
+    re.IGNORECASE,
 )
+SCRIPT_CLOSE_RE = re.compile(r"</script\s*>", re.IGNORECASE)
+
+
+def _iter_json_ld_blocks(html: str):
+    """Yield raw contents of `<script type="application/ld+json">` tags in O(N) time.
+
+    A single `(<script ...>(.*?)</script>)` regex scans to EOF once per unclosed
+    opening tag; searching forward for the closing tag and breaking as soon as
+    none remains avoids quadratic backtracking on malformed pages.
+    """
+    pos = 0
+    while True:
+        open_match = JSON_LD_OPEN_RE.search(html, pos)
+        if open_match is None:
+            return
+        content_start = open_match.end()
+        close_match = SCRIPT_CLOSE_RE.search(html, content_start)
+        if close_match is None:
+            return
+        yield html[content_start : close_match.start()]
+        pos = close_match.end()
 
 # Keys worth pulling out of any node, at any depth. `contactPoint`/`address`
 # nodes nest their own telephone, which is why this walks rather than reading
@@ -57,8 +78,8 @@ def extract_structured_contacts(
     decision_makers: list[dict[str, str]] = []
     reviews: list[str] = []
 
-    for match in JSON_LD_RE.finditer(html):
-        document = _load(match.group(1))
+    for raw_block in _iter_json_ld_blocks(html):
+        document = _load(raw_block)
         if document is None:
             continue
         _walk(document, emails, phones, socials, decision_makers, reviews, budget=[MAX_NODES])

@@ -434,20 +434,28 @@ def scrape_place(
             waterfall_keys = get_all_waterfall_provider_keys(db)
             anthropic_api_key = get_anthropic_api_key(db)
 
+            # End the read transaction before launching Playwright/network I/O
+            # so worker slots don't sit `idle in transaction` in Postgres for
+            # the whole scrape.
+            db.rollback()
+
             try:
                 place = asyncio.run(
-                    _scrape_and_enrich(
-                        place_url,
-                        source,
-                        _announce_detail,
-                        deep_crawl=deep_crawl,
-                        budget=crawl_budget,
-                        on_crawl=_announce_crawl,
-                        email_verification_mode=email_verification_mode,
-                        waterfall_enabled=waterfall_enabled,
-                        waterfall_providers=waterfall_providers,
-                        waterfall_keys=waterfall_keys,
-                        anthropic_api_key=anthropic_api_key,
+                    asyncio.wait_for(
+                        _scrape_and_enrich(
+                            place_url,
+                            source,
+                            _announce_detail,
+                            deep_crawl=deep_crawl,
+                            budget=crawl_budget,
+                            on_crawl=_announce_crawl,
+                            email_verification_mode=email_verification_mode,
+                            waterfall_enabled=waterfall_enabled,
+                            waterfall_providers=waterfall_providers,
+                            waterfall_keys=waterfall_keys,
+                            anthropic_api_key=anthropic_api_key,
+                        ),
+                        timeout=settings.task_soft_time_limit_s,
                     )
                 )
             except Exception as exc:
@@ -519,7 +527,7 @@ def scrape_place(
             # Off unless Settings > Enrichment turns it on (app.core.runtime_settings) --
             # previously ran unconditionally for every place with a website.
             tech_stack = (
-                asyncio.run(fetch_tech_stack(place.get("website")))
+                asyncio.run(asyncio.wait_for(fetch_tech_stack(place.get("website")), timeout=30.0))
                 if get_tech_fingerprint_enabled(db)
                 else []
             )
