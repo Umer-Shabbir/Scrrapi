@@ -131,7 +131,10 @@ def extract_social_links(html: str) -> dict[str, list[str]]:
 
 def classify_social_url(url: str) -> str | None:
     """Which network a URL belongs to, or `None` if it isn't a usable profile link."""
-    split = urlsplit(url)
+    try:
+        split = urlsplit(url)
+    except ValueError:
+        return None
     host = split.netloc.lower().split(":")[0].removeprefix("www.")
     if not host:
         return None
@@ -156,7 +159,10 @@ def classify_social_url(url: str) -> str | None:
 
 def canonicalize_social_url(url: str) -> str:
     """Normalize a profile URL so the same account is one string, not five."""
-    split = urlsplit(url)
+    try:
+        split = urlsplit(url)
+    except ValueError:
+        return ""
     host = split.netloc.lower().split(":")[0].removeprefix("www.")
     path = split.path.rstrip("/")
 

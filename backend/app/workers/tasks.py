@@ -133,15 +133,30 @@ def retries_left(task, ceiling: int | None = None) -> bool:
     return limit is None or task.request.retries < limit
 
 
-def _retry(task, exc: BaseException, *, job_id: str | None = None, **event_fields):
-    """Schedule the next attempt with a backed-off countdown, logging why."""
+def _retry(
+    task,
+    exc: BaseException,
+    *,
+    job_id: str | None = None,
+    max_retries: int | None = None,
+    **event_fields,
+):
+    """Schedule the next attempt with a backed-off countdown, logging why.
+
+    `max_retries` must match the ceiling passed to `retries_left`: Celery's
+    `task.retry(exc=...)` checks the decorator's `task.max_retries` unless
+    overridden here, and re-raises `exc` instead of retrying when the runtime
+    ceiling exceeds the decorator default -- bypassing the exhaustion cleanup
+    that marks a target/export terminal or calls `_finish_place`.
+    """
+    effective_max = max_retries if max_retries is not None else task.max_retries
     countdown = retry_countdown(task.request.retries, exc)
     logger.warning(
         "task failed, retrying",
         extra={
             "task": task.name,
             "attempt": task.request.retries + 1,
-            "max_retries": task.max_retries,
+            "max_retries": effective_max,
             "countdown_s": countdown,
             "error": type(exc).__name__,
             "rate_limited": isinstance(exc, RateLimited),
@@ -153,13 +168,13 @@ def _retry(task, exc: BaseException, *, job_id: str | None = None, **event_field
             job_id,
             "retry",
             attempt=task.request.retries + 1,
-            maxRetries=task.max_retries,
+            maxRetries=effective_max,
             countdownS=countdown,
             error=f"{type(exc).__name__}: {exc}"[:300],
             rateLimited=isinstance(exc, RateLimited),
             **event_fields,
         )
-    return task.retry(exc=exc, countdown=countdown)
+    return task.retry(exc=exc, countdown=countdown, max_retries=effective_max)
 
 
 def _run_maps_scrape_task(self, job_target_id: str, *, build_search_url, get_place_urls) -> None:
@@ -234,9 +249,15 @@ def _run_maps_scrape_task(self, job_target_id: str, *, build_search_url, get_pla
             try:
                 place_urls = asyncio.run(get_place_urls(search_url))
             except Exception as exc:
-                if retries_left(self, get_retry_ceiling(db)):
+                retry_ceiling = get_retry_ceiling(db)
+                if retries_left(self, retry_ceiling):
                     raise _retry(
-                        self, exc, job_id=job_id, targetId=str(target.id), stage="feed"
+                        self,
+                        exc,
+                        job_id=job_id,
+                        max_retries=retry_ceiling,
+                        targetId=str(target.id),
+                        stage="feed",
                     ) from exc
                 target.status = "error"
                 db.commit()
@@ -459,11 +480,13 @@ def scrape_place(
                     )
                 )
             except Exception as exc:
-                if retries_left(self, get_retry_ceiling(db)):
+                retry_ceiling = get_retry_ceiling(db)
+                if retries_left(self, retry_ceiling):
                     raise _retry(
                         self,
                         exc,
                         job_id=job_id,
+                        max_retries=retry_ceiling,
                         targetId=target_id,
                         placeUrl=place_url,
                         stage="place",
@@ -923,8 +946,9 @@ def export_job(self, export_id: str) -> str:
                 writer = _EXPORT_WRITERS[export.format]
                 result_path = writer(results, output_path, columns=columns)
             except Exception as exc:
-                if retries_left(self, get_retry_ceiling(db)):
-                    raise _retry(self, exc) from exc
+                retry_ceiling = get_retry_ceiling(db)
+                if retries_left(self, retry_ceiling):
+                    raise _retry(self, exc, max_retries=retry_ceiling) from exc
                 export.status = "error"
                 db.commit()
                 logger.error("export failed, retries exhausted", exc_info=exc)

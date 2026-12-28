@@ -525,6 +525,14 @@ def _take_batch(frontier: dict[str, tuple[int, int]], size: int) -> list[tuple[s
     return batch
 
 
+def _safe_urlsplit(url: str):
+    """`urlsplit` that returns `None` on malformed URLs (e.g. broken IPv6 literals)."""
+    try:
+        return urlsplit(url)
+    except ValueError:
+        return None
+
+
 def _score(url: str, depth: int) -> int:
     """How promising a URL looks. Higher is crawled first.
 
@@ -533,7 +541,8 @@ def _score(url: str, depth: int) -> int:
     itself (empty path) is worth a bump because it carries the footer every other
     page's contact block is copied from.
     """
-    path = urlsplit(url).path.lower()
+    split = _safe_urlsplit(url)
+    path = split.path.lower() if split is not None else ""
     score = -depth * 5
 
     if path in ("", "/"):
@@ -560,8 +569,8 @@ def _path_contains(path: str, keyword: str) -> bool:
 
 
 def _is_crawlable(url: str) -> bool:
-    split = urlsplit(url)
-    if split.scheme not in ("http", "https"):
+    split = _safe_urlsplit(url)
+    if split is None or split.scheme not in ("http", "https"):
         return False
     path = split.path.lower()
     if path.endswith(SKIP_EXTENSIONS):
@@ -586,11 +595,14 @@ def _same_site(url: str, base_host: str) -> bool:
 def _normalize_url(url: str) -> str:
     """Drop the fragment and normalize the trailing slash, so `/contact`,
     `/contact/` and `/contact#form` are one page and not three requests."""
-    cleaned, _ = urldefrag(url.strip())
+    try:
+        cleaned, _ = urldefrag(url.strip())
+    except ValueError:
+        return ""
     if not cleaned:
         return ""
-    split = urlsplit(cleaned)
-    if not split.scheme or not split.netloc:
+    split = _safe_urlsplit(cleaned)
+    if split is None or not split.scheme or not split.netloc:
         return ""
 
     path = split.path or "/"
@@ -601,11 +613,16 @@ def _normalize_url(url: str) -> str:
 
 
 def _host_of(url: str) -> str:
-    return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    split = _safe_urlsplit(url)
+    if split is None:
+        return ""
+    return (split.hostname or "").lower().removeprefix("www.")
 
 
 def _origin(url: str) -> str:
-    split = urlsplit(url)
+    split = _safe_urlsplit(url)
+    if split is None or not split.netloc:
+        return ""
     return f"{split.scheme or 'https'}://{split.netloc}"
 
 
@@ -616,7 +633,10 @@ def _links(html: str, base_url: str) -> list[str]:
         href = str(anchor["href"]).strip()
         if not href or href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
             continue
-        links.append(urljoin(base_url, href))
+        try:
+            links.append(urljoin(base_url, href))
+        except ValueError:
+            continue
     return links
 
 

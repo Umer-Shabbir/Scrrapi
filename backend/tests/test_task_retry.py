@@ -4,7 +4,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.scraping.common.rate_limit import RateLimited
-from app.workers.tasks import retries_left, retry_countdown
+from app.workers.tasks import _retry, retries_left, retry_countdown
 
 settings = get_settings()
 
@@ -13,8 +13,14 @@ class StubTask:
     """Minimal stand-in for a bound Celery task's retry bookkeeping."""
 
     def __init__(self, retries: int, max_retries: int | None):
+        self.name = "app.workers.tasks.scrape_place"
         self.max_retries = max_retries
         self.request = type("Request", (), {"retries": retries})()
+        self.retry_calls: list[dict] = []
+
+    def retry(self, **kwargs):
+        self.retry_calls.append(kwargs)
+        raise RuntimeError("retried")
 
 
 @pytest.fixture(autouse=True)
@@ -72,3 +78,32 @@ def test_jitter_spreads_retries(monkeypatch):
     jitter = settings.task_retry_jitter
     nominal = settings.task_retry_backoff_base_s * 4
     assert all(nominal * (1 - jitter) <= v <= nominal * (1 + jitter) for v in values)
+
+
+def test_retry_forwards_runtime_ceiling_as_max_retries():
+    """`_retry` must pass the same ceiling checked by `retries_left` to Celery.
+
+    Without `max_retries=ceiling`, a runtime ceiling above the decorator default
+    (e.g. ceiling=3 vs scrape_place's max_retries=2) causes Celery's `retry()` to
+    re-raise the original exception instead of retrying, skipping `_finish_place`.
+    """
+    task = StubTask(retries=2, max_retries=2)
+    exc = ValueError("boom")
+    ceiling = 3
+
+    assert retries_left(task, ceiling)
+    with pytest.raises(RuntimeError, match="retried"):
+        _retry(task, exc, max_retries=ceiling)
+
+    assert len(task.retry_calls) == 1
+    assert task.retry_calls[0]["max_retries"] == ceiling
+    assert task.retry_calls[0]["exc"] is exc
+    assert not retries_left(StubTask(retries=3, max_retries=2), ceiling)
+
+
+def test_retry_defaults_max_retries_to_task_attribute():
+    task = StubTask(retries=0, max_retries=2)
+    with pytest.raises(RuntimeError, match="retried"):
+        _retry(task, ValueError("boom"))
+
+    assert task.retry_calls[0]["max_retries"] == 2

@@ -193,3 +193,26 @@ async def test_assets_and_state_changing_paths_are_skipped() -> None:
     assert "/brochure.pdf" not in requested
     assert "/cart" not in requested
     assert "/contact" in requested
+
+
+async def test_malformed_links_are_skipped_without_failing_crawl() -> None:
+    pages = {
+        "/": """<html><body>
+            <a href="http://[invalid-ipv6">Broken</a>
+            <a href="https://example.com:notaport/foo">Bad port</a>
+            <a href="/contact">Contact</a>
+        </body></html>""",
+        "/contact": CONTACT,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path in pages:
+            return httpx.Response(
+                200, text=pages[request.url.path], headers={"content-type": "text/html"}
+            )
+        return httpx.Response(404)
+
+    async with _client(httpx.MockTransport(handler)) as client:
+        contacts = await crawl_site("https://joesplumbing.com", budget=BUDGET, client=client)
+
+    assert "office@joesplumbing.com" in contacts.emails
