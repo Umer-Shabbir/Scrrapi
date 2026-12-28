@@ -26,6 +26,7 @@ dependencies = [
     "dnspython>=2.6",
     "google-api-python-client>=2.140",
     "google-auth>=2.34",
+    "anthropic>=1.11",
 ]
 
 [project.optional-dependencies]
@@ -70,4 +71,5 @@ ignore = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
