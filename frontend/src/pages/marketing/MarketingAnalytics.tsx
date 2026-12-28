@@ -1,0 +1,665 @@
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { marketingApi } from "../../api/marketing";
+import { color, font, shadow, textColor } from "../../theme/neobrutalist";
+import { SkeletonCard } from "../../components/neo/Skeleton";
+
+const CATEGORY_COLORS: Record<string, string> = {
+  enrichment: color.yellow,
+  ai: color.purple,
+  email: color.blue,
+  crm: color.green,
+  routing: color.orange,
+  logic: color.sand,
+};
+
+const TYPE_SWATCH: Record<string, string> = {
+  Enrichment: color.yellow,
+  AI: color.purple,
+  Outreach: color.blue,
+  "CRM & Webhooks": color.green,
+  Routing: color.orange,
+  Logic: color.sand,
+  "Multi-Step": color.yellow,
+  Workflow: color.sand,
+};
+
+function outcomeColor(outcome: string): string {
+  if (outcome === "enriched" || outcome === "completed" || outcome === "webhook_sent") {
+    return color.green;
+  }
+  if (outcome === "sent" || outcome === "updated_lead") return color.blue;
+  if (outcome === "failed") return color.pink;
+  if (outcome === "waiting" || outcome.startsWith("branched_") || outcome.startsWith("split_")) {
+    return color.yellow;
+  }
+  return color.sand;
+}
+
+function formatOutcome(outcome: string): string {
+  return outcome.replace(/_/g, " ");
+}
+
+function formatNodeType(nodeType: string): string {
+  return nodeType.replace(/_/g, " ");
+}
+
+function formatShortDate(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${parts[1]}/${parts[2]}`;
+}
+
+function ColorSwatch({ bg }: { bg: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        width: 8,
+        height: 8,
+        background: bg,
+        border: `1.5px solid ${color.ink}`,
+        display: "inline-block",
+        flexShrink: 0,
+      }}
+    />
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  sub,
+  accent,
+}: {
+  label: string;
+  value: string | number;
+  sub?: string;
+  accent: string;
+}) {
+  return (
+    <div
+      style={{
+        border: `3px solid ${color.ink}`,
+        borderTop: `6px solid ${accent}`,
+        background: color.white,
+        boxShadow: shadow.sm,
+        padding: "11px 14px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 3,
+      }}
+    >
+      <div
+        style={{
+          fontFamily: font.body,
+          fontWeight: 700,
+          fontSize: 10,
+          textTransform: "uppercase",
+          letterSpacing: "0.45px",
+          color: color.ink60,
+        }}
+      >
+        {label}
+      </div>
+      <div
+        style={{
+          fontFamily: font.head,
+          fontSize: 24,
+          lineHeight: 1.15,
+          fontVariantNumeric: "tabular-nums",
+          color: color.ink,
+        }}
+      >
+        {value}
+      </div>
+      {sub && (
+        <div
+          style={{
+            fontFamily: font.mono,
+            fontSize: 10.5,
+            color: color.ink60,
+          }}
+        >
+          {sub}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function MarketingAnalytics() {
+  const navigate = useNavigate();
+  const { data, isLoading } = useQuery({
+    queryKey: ["marketing-analytics"],
+    queryFn: marketingApi.getAnalytics,
+    refetchInterval: 20_000,
+  });
+
+  if (isLoading || !data) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <SkeletonCard height={64} />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+          <SkeletonCard height={88} />
+          <SkeletonCard height={88} />
+          <SkeletonCard height={88} />
+          <SkeletonCard height={88} />
+          <SkeletonCard height={88} />
+        </div>
+        <SkeletonCard height={220} />
+      </div>
+    );
+  }
+
+  const ov = data.overview;
+  const categories = data.categories ?? [];
+  const stepOutcomes = data.stepOutcomes ?? [];
+  const nodePerformance = data.nodePerformance ?? [];
+  const dailyActivity = data.dailyActivity ?? [];
+  const maxDaily = Math.max(1, ...dailyActivity.map((d) => d.total));
+  const totalSteps = ov.totalStepsExecuted ?? 0;
+  const hasOutreachData =
+    ov.totalSent > 0 ||
+    ov.totalReplied > 0 ||
+    ov.totalBounced > 0 ||
+    data.abVariants.length > 0 ||
+    data.accounts.length > 0;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {/* Header */}
+      <div>
+        <p
+          style={{
+            margin: 0,
+            fontFamily: font.body,
+            fontWeight: 700,
+            fontSize: 10.5,
+            letterSpacing: "0.5px",
+            textTransform: "uppercase",
+            color: color.ink60,
+          }}
+        >
+          AUTOMATION / REPORTS
+        </p>
+        <h1 style={{ margin: "2px 0 0", fontFamily: font.head, fontSize: 28, color: color.ink }}>
+          REPORTS
+        </h1>
+        <p style={{ margin: "4px 0 0", fontFamily: font.body, fontSize: 13, color: color.ink60 }}>
+          Execution volume, completion rates, and node reliability across all workflows.
+        </p>
+      </div>
+
+      {/* Overview KPIs (calm white cards with top accent stripes for clean WCAG AA contrast) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+        <KpiCard
+          label="Active Flows"
+          value={`${ov.activeAutomations}/${ov.totalAutomations}`}
+          sub={`${ov.pausedAutomations ?? 0} paused · ${ov.draftAutomations ?? 0} draft`}
+          accent={color.blue}
+        />
+        <KpiCard
+          label="Enrolled"
+          value={ov.totalEnrolled}
+          sub={`${ov.runningEnrollments ?? 0} running`}
+          accent={color.ink}
+        />
+        <KpiCard
+          label="Completion"
+          value={`${ov.completionRatePct ?? 0}%`}
+          sub={`${ov.completedEnrollments ?? 0} done`}
+          accent={color.green}
+        />
+        <KpiCard
+          label="Steps Run"
+          value={totalSteps}
+          sub={`${ov.stepSuccessRatePct ?? 0}% success`}
+          accent={color.yellow}
+        />
+        <KpiCard
+          label="Enriched / Updated"
+          value={(ov.stepsEnriched ?? 0) + (ov.stepsLeadUpdates ?? 0)}
+          sub={`${ov.stepsWebhooksSent ?? 0} webhooks`}
+          accent={color.purple}
+        />
+        <KpiCard
+          label="Failures"
+          value={ov.failedEnrollments ?? 0}
+          sub={`${ov.stepsFailed ?? 0} steps (${ov.failureRatePct ?? 0}%)`}
+          accent={(ov.failedEnrollments ?? 0) > 0 || (ov.stepsFailed ?? 0) > 0 ? color.pink : color.rule}
+        />
+      </div>
+
+      {/* 14-Day Execution Activity Chart */}
+      <div
+        style={{
+          border: `3px solid ${color.ink}`,
+          background: color.white,
+          boxShadow: shadow.sm,
+          padding: 18,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <div style={{ fontFamily: font.head, fontSize: 15, color: color.ink }}>
+            ACTIVITY · LAST 14 DAYS
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontFamily: font.mono, fontSize: 10.5, color: color.ink }}>
+            {[
+              { label: "Enriched", bg: color.green },
+              { label: "Actions", bg: color.yellow },
+              { label: "Sent", bg: color.blue },
+              { label: "Failed", bg: color.pink },
+            ].map((l) => (
+              <span key={l.label} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <ColorSwatch bg={l.bg} />
+                {l.label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.max(dailyActivity.length, 1)}, 1fr)`,
+            gap: 6,
+            alignItems: "end",
+            height: 136,
+            paddingTop: 8,
+            borderBottom: `2px solid ${color.ink}`,
+          }}
+        >
+          {dailyActivity.map((d) => {
+            const totalPct = d.total > 0 ? Math.max(8, (d.total / maxDaily) * 100) : 0;
+            const seg = (val: number) => (d.total > 0 ? `${(val / d.total) * 100}%` : "0%");
+            return (
+              <div
+                key={d.date}
+                title={`${d.date}: ${d.total} total (${d.enriched} enriched, ${d.actions} actions, ${d.emailsSent} sent, ${d.failed} failed)`}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end", gap: 4 }}
+              >
+                <div style={{ fontFamily: font.mono, fontSize: 9.5, color: color.ink60, fontVariantNumeric: "tabular-nums" }}>
+                  {d.total > 0 ? d.total : ""}
+                </div>
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: 32,
+                    height: d.total > 0 ? `${totalPct}%` : "2px",
+                    border: d.total > 0 ? `2px solid ${color.ink}` : `1px solid ${color.rule}`,
+                    background: d.total > 0 ? color.white : color.sand,
+                    display: "flex",
+                    flexDirection: "column-reverse",
+                    overflow: "hidden",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {d.enriched > 0 && <div style={{ height: seg(d.enriched), background: color.green }} />}
+                  {d.actions > 0 && <div style={{ height: seg(d.actions), background: color.yellow }} />}
+                  {d.emailsSent > 0 && <div style={{ height: seg(d.emailsSent), background: color.blue }} />}
+                  {d.failed > 0 && <div style={{ height: seg(d.failed), background: color.pink }} />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.max(dailyActivity.length, 1)}, 1fr)`,
+            gap: 6,
+            textAlign: "center",
+            fontFamily: font.mono,
+            fontSize: 9.5,
+            color: color.ink60,
+          }}
+        >
+          {dailyActivity.map((d, idx) => (
+            <span key={d.date}>
+              {idx % 2 === 0 || idx === dailyActivity.length - 1 ? formatShortDate(d.date) : ""}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Category Breakdown + Step Outcomes */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+        {/* Workflow Categories */}
+        <div
+          style={{
+            border: `3px solid ${color.ink}`,
+            background: color.white,
+            boxShadow: shadow.sm,
+            padding: 18,
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
+        >
+          <div style={{ fontFamily: font.head, fontSize: 15, color: color.ink }}>
+            BY CATEGORY
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {categories.map((cat) => {
+              const bg = CATEGORY_COLORS[cat.category] ?? color.sand;
+              const sharePct = totalSteps > 0 ? Math.round((cat.runs / totalSteps) * 100) : 0;
+              return (
+                <div key={cat.category} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <ColorSwatch bg={bg} />
+                      <span
+                        style={{
+                          fontFamily: font.body,
+                          fontWeight: 700,
+                          fontSize: 11.5,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.3px",
+                          color: color.ink,
+                        }}
+                      >
+                        {cat.label}
+                      </span>
+                      <span style={{ fontFamily: font.mono, fontSize: 10.5, color: color.ink60 }}>
+                        {cat.flowsCount}
+                      </span>
+                    </div>
+                    <div style={{ fontFamily: font.mono, fontSize: 11.5, fontVariantNumeric: "tabular-nums", color: color.ink60 }}>
+                      <strong style={{ color: color.ink }}>{cat.runs}</strong> ({sharePct}%)
+                      {cat.failed > 0 && (
+                        <span style={{ color: textColor.pink, fontWeight: 700, marginLeft: 6 }}>{cat.failed} fail</span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ height: 8, background: color.sand, border: `1.5px solid ${color.ink}` }}>
+                    <div style={{ height: "100%", width: `${sharePct}%`, background: bg }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Step Outcomes */}
+        <div
+          style={{
+            border: `3px solid ${color.ink}`,
+            background: color.white,
+            boxShadow: shadow.sm,
+            padding: 18,
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
+        >
+          <div style={{ fontFamily: font.head, fontSize: 15, color: color.ink }}>
+            STEP OUTCOMES
+          </div>
+          {stepOutcomes.length === 0 ? (
+            <div style={{ fontFamily: font.body, fontSize: 12.5, color: color.ink60, padding: "12px 0" }}>
+              No step executions recorded yet.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {stepOutcomes.slice(0, 8).map((o) => {
+                const bg = outcomeColor(o.outcome);
+                return (
+                  <div key={o.outcome} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontFamily: font.mono, fontWeight: 700, textTransform: "uppercase", color: color.ink }}>
+                        <ColorSwatch bg={bg} />
+                        {formatOutcome(o.outcome)}
+                      </span>
+                      <span style={{ fontFamily: font.mono, fontSize: 11.5, fontVariantNumeric: "tabular-nums", color: color.ink60 }}>
+                        <strong style={{ color: color.ink }}>{o.count}</strong> ({o.pct}%)
+                      </span>
+                    </div>
+                    <div style={{ height: 8, background: color.sand, border: `1.5px solid ${color.ink}` }}>
+                      <div style={{ height: "100%", width: `${o.pct}%`, background: bg }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Per-Automation Performance Table */}
+      <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
+        <div style={{ padding: "12px 16px", borderBottom: `2.5px solid ${color.ink}`, fontFamily: font.head, fontSize: 15, color: color.ink }}>
+          AUTOMATION PERFORMANCE
+        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: font.body, fontSize: 12.5 }}>
+          <thead>
+            <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}`, textAlign: "left" }}>
+              {["Automation", "Status", "Enrolled", "Done", "Done %", "Steps", "Failed"].map((h) => (
+                <th key={h} style={{ padding: "9px 12px", fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.automations.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ padding: 20, textAlign: "center", color: color.ink60 }}>
+                  No automations created yet.
+                </td>
+              </tr>
+            ) : (
+              data.automations.map((a) => {
+                const pType = a.primaryType ?? "Workflow";
+                const sw = TYPE_SWATCH[pType] ?? color.sand;
+                const failCount = a.failed ?? 0;
+                const tooltip = `Running: ${a.running ?? 0} · Enriched: ${a.stepsEnriched ?? 0} · Suppressed: ${a.suppressed ?? 0}`;
+                return (
+                  <tr
+                    key={a.id}
+                    title={tooltip}
+                    onClick={() => navigate(`/automations/${a.id}/editor`)}
+                    style={{ borderBottom: `1.5px solid ${color.rule}`, cursor: "pointer" }}
+                  >
+                    <td style={{ padding: "10px 12px" }}>
+                      <div style={{ fontWeight: 700, color: color.ink }}>{a.name}</div>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 2, fontFamily: font.mono, fontSize: 10, color: color.ink60, textTransform: "uppercase" }}>
+                        <ColorSwatch bg={sw} />
+                        {pType}
+                      </div>
+                    </td>
+                    <td style={{ padding: "10px 12px", fontFamily: font.mono, fontSize: 11, textTransform: "uppercase", color: color.ink60 }}>
+                      {a.status}
+                    </td>
+                    <td style={{ padding: "10px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: a.enrolled > 0 ? color.ink : color.ink60 }}>
+                      {a.enrolled}
+                    </td>
+                    <td style={{ padding: "10px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: a.completed > 0 ? color.ink : color.ink60 }}>
+                      {a.completed}
+                    </td>
+                    <td style={{ padding: "10px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", fontWeight: 700, color: (a.completionRatePct ?? 0) > 0 ? textColor.green : color.ink60 }}>
+                      {a.completionRatePct ?? 0}%
+                    </td>
+                    <td style={{ padding: "10px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: (a.stepsExecuted ?? 0) > 0 ? color.ink : color.ink60 }}>
+                      {a.stepsExecuted ?? 0}
+                    </td>
+                    <td style={{ padding: "10px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", fontWeight: failCount > 0 ? 700 : 400, color: failCount > 0 ? textColor.pink : color.ink60 }}>
+                      {failCount}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Per-Node Reliability Table */}
+      <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
+        <div style={{ padding: "12px 16px", borderBottom: `2.5px solid ${color.ink}`, fontFamily: font.head, fontSize: 15, color: color.ink }}>
+          NODE RELIABILITY
+        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: font.body, fontSize: 12.5 }}>
+          <thead>
+            <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}`, textAlign: "left" }}>
+              {["Node", "Category", "Runs", "Enriched", "Skipped", "Failed", "Success %"].map((h) => (
+                <th key={h} style={{ padding: "9px 12px", fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {nodePerformance.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ padding: 20, textAlign: "center", color: color.ink60 }}>
+                  No node executions logged yet.
+                </td>
+              </tr>
+            ) : (
+              nodePerformance.map((n) => {
+                const sw = CATEGORY_COLORS[n.category] ?? color.sand;
+                return (
+                  <tr key={n.nodeType} style={{ borderBottom: `1.5px solid ${color.rule}` }}>
+                    <td style={{ padding: "9px 12px", fontFamily: font.mono, fontWeight: 700, textTransform: "uppercase", fontSize: 11.5, color: color.ink }}>
+                      {formatNodeType(n.nodeType)}
+                    </td>
+                    <td style={{ padding: "9px 12px" }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: color.ink60 }}>
+                        <ColorSwatch bg={sw} />
+                        {n.categoryLabel}
+                      </span>
+                    </td>
+                    <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: n.runs > 0 ? color.ink : color.ink60 }}>{n.runs}</td>
+                    <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: n.enriched > 0 ? color.ink : color.ink60 }}>{n.enriched}</td>
+                    <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: n.skipped > 0 ? color.ink : color.ink60 }}>{n.skipped}</td>
+                    <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", fontWeight: n.failed > 0 ? 700 : 400, color: n.failed > 0 ? textColor.pink : color.ink60 }}>
+                      {n.failed}
+                    </td>
+                    <td
+                      style={{
+                        padding: "9px 12px",
+                        fontFamily: font.mono,
+                        fontVariantNumeric: "tabular-nums",
+                        fontWeight: 700,
+                        color: n.successRatePct >= 90 ? textColor.green : n.successRatePct >= 70 ? color.ink : textColor.pink,
+                      }}
+                    >
+                      {n.successRatePct}%
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Email & Outreach Sub-Section */}
+      {hasOutreachData && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, borderTop: `2px solid ${color.rule}`, paddingTop: 20 }}>
+          <div>
+            <p
+              style={{
+                margin: 0,
+                fontFamily: font.body,
+                fontWeight: 700,
+                fontSize: 10,
+                letterSpacing: "0.5px",
+                textTransform: "uppercase",
+                color: color.ink60,
+              }}
+            >
+              CHANNEL / EMAIL
+            </p>
+            <h2 style={{ margin: "2px 0 0", fontFamily: font.head, fontSize: 20, color: color.ink }}>
+              OUTREACH METRICS
+            </h2>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+            <KpiCard label="Emails Sent" value={ov.totalSent} accent={color.yellow} />
+            <KpiCard label="Replies" value={`${ov.totalReplied} (${ov.replyRatePct}%)`} accent={color.green} />
+            <KpiCard label="Bounced" value={`${ov.totalBounced} (${ov.bounceRatePct}%)`} accent={ov.totalBounced > 0 ? color.pink : color.rule} />
+            <KpiCard label="Sender Accounts" value={data.accounts.length} accent={color.blue} />
+          </div>
+
+          {/* A/B Variant Comparison */}
+          {data.abVariants.length > 0 && (
+            <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, padding: 18 }}>
+              <div style={{ fontFamily: font.head, fontSize: 15, color: color.ink, marginBottom: 12 }}>A/B SPLIT TEST</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+                {data.abVariants.map((v) => (
+                  <div
+                    key={v.variant}
+                    style={{
+                      border: `3px solid ${color.ink}`,
+                      borderTop: `6px solid ${v.variant === "A" ? color.blue : color.orange}`,
+                      background: color.bg,
+                      color: color.ink,
+                      padding: 14,
+                    }}
+                  >
+                    <div style={{ fontFamily: font.head, fontSize: 16 }}>VARIANT {v.variant}</div>
+                    <div style={{ fontFamily: font.mono, fontSize: 12, marginTop: 6, fontVariantNumeric: "tabular-nums" }}>
+                      Enrolled <strong>{v.enrolled}</strong> · Sent <strong>{v.sent}</strong>
+                    </div>
+                    <div style={{ fontFamily: font.mono, fontSize: 12, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+                      Reply <strong>{v.replyRatePct}%</strong> ({v.replied}) · Bounce <strong>{v.bounceRatePct}%</strong> ({v.bounced})
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Sender Account Health */}
+          {data.accounts.length > 0 && (
+            <div style={{ border: `3px solid ${color.ink}`, background: color.white, boxShadow: shadow.sm, overflowX: "auto" }}>
+              <div style={{ padding: "12px 16px", borderBottom: `2.5px solid ${color.ink}`, fontFamily: font.head, fontSize: 15, color: color.ink }}>
+                SENDER ACCOUNTS
+              </div>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: font.body, fontSize: 12.5 }}>
+                <thead>
+                  <tr style={{ background: color.sand, borderBottom: `2px solid ${color.ink}`, textAlign: "left" }}>
+                    {["Account", "Status", "Today / Cap", "Warmup", "Sent", "Reply %", "Bounce %", "Note"].map((h) => (
+                      <th key={h} style={{ padding: "9px 12px", fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink }}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.accounts.map((acc) => (
+                    <tr key={acc.id} style={{ borderBottom: `1.5px solid ${color.rule}` }}>
+                      <td style={{ padding: "9px 12px" }}>
+                        <strong style={{ color: color.ink }}>{acc.label}</strong>
+                        <div style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>{acc.emailAddress}</div>
+                      </td>
+                      <td style={{ padding: "9px 12px", fontFamily: font.mono, fontSize: 11, textTransform: "uppercase", color: color.ink60 }}>{acc.status}</td>
+                      <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: color.ink }}>
+                        {acc.sentToday} / {acc.effectiveDailyLimit}
+                      </td>
+                      <td style={{ padding: "9px 12px", fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
+                        {acc.warmupEnabled ? `ON (→${acc.dailySendLimit})` : "Off"}
+                      </td>
+                      <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: color.ink }}>{acc.totalSent}</td>
+                      <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", color: color.ink }}>{acc.replyRatePct}%</td>
+                      <td style={{ padding: "9px 12px", fontFamily: font.mono, fontVariantNumeric: "tabular-nums", fontWeight: acc.bounceRatePct >= 5 ? 700 : 400, color: acc.bounceRatePct >= 5 ? textColor.pink : color.ink }}>
+                        {acc.bounceRatePct}%
+                      </td>
+                      <td style={{ padding: "9px 12px", fontSize: 11, fontWeight: 600, color: textColor.pink }}>{acc.pausedReason || ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
