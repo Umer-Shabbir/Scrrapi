@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import AppLayout from "./components/AppLayout";
 import RequireAuth from "./components/RequireAuth";
 import Account from "./pages/Account";
@@ -10,8 +10,16 @@ import Dashboard from "./pages/Dashboard";
 import ExportPage from "./pages/Export";
 import Integrations from "./pages/Integrations";
 import JobWizard from "./pages/JobWizard";
+import LeadSets from "./pages/LeadSets";
 import Locations from "./pages/Locations";
 import Login from "./pages/Login";
+import AutomationEditor from "./pages/marketing/AutomationEditor";
+import EmailAccounts from "./pages/marketing/EmailAccounts";
+import EmailTemplates from "./pages/marketing/EmailTemplates";
+import MarketingAnalytics from "./pages/marketing/MarketingAnalytics";
+import MarketingAutomations from "./pages/marketing/MarketingAutomations";
+import MarketingInbox from "./pages/marketing/MarketingInbox";
+import MarketingSettings from "./pages/marketing/MarketingSettings";
 import NotFound from "./pages/NotFound";
 import Proxies from "./pages/Proxies";
 import Results from "./pages/Results";
@@ -22,6 +30,16 @@ import Suppression from "./pages/Suppression";
 import Team from "./pages/Team";
 import Templates from "./pages/Templates";
 import WebhookDeliveryLog from "./pages/WebhookDeliveryLog";
+
+function LegacyRedirect({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={`${to}${search}`} replace />;
+}
+
+function LegacyEditorRedirect() {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={`/automations/${id}/editor`} replace />;
+}
 
 export default function App() {
   return (
@@ -45,6 +63,23 @@ export default function App() {
         <Route path="/schedules/:id" element={<ScheduleDetail />} />
         <Route path="/results/:jobId" element={<Results />} />
         <Route path="/results/:jobId/lead/:leadId" element={<Results />} />
+        <Route path="/lead-sets" element={<LeadSets />} />
+        <Route path="/lead-sets/:setId" element={<LeadSets />} />
+        <Route path="/automations" element={<MarketingAutomations />} />
+        <Route path="/automations/:id/editor" element={<AutomationEditor />} />
+        <Route path="/automations/reports" element={<MarketingAnalytics />} />
+        <Route path="/automations/inbox" element={<MarketingInbox />} />
+        <Route path="/automations/accounts" element={<EmailAccounts />} />
+        <Route path="/automations/templates" element={<EmailTemplates />} />
+        <Route path="/automations/settings" element={<MarketingSettings />} />
+        {/* Legacy /marketing/* redirects (preserves query strings for OAuth callbacks) */}
+        <Route path="/marketing/automations" element={<LegacyRedirect to="/automations" />} />
+        <Route path="/marketing/automations/:id/editor" element={<LegacyEditorRedirect />} />
+        <Route path="/marketing/analytics" element={<LegacyRedirect to="/automations/reports" />} />
+        <Route path="/marketing/inbox" element={<LegacyRedirect to="/automations/inbox" />} />
+        <Route path="/marketing/accounts" element={<LegacyRedirect to="/automations/accounts" />} />
+        <Route path="/marketing/templates" element={<LegacyRedirect to="/automations/templates" />} />
+        <Route path="/marketing/settings" element={<LegacyRedirect to="/automations/settings" />} />
         <Route path="/export/:jobId" element={<ExportPage />} />
         <Route path="/suppression" element={<Suppression />} />
         <Route path="/proxies" element={<Proxies />} />
