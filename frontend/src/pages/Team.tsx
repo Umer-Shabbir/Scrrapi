@@ -16,7 +16,7 @@ import NeoRadio from "../components/neo/NeoRadio";
 import InlineWarning from "../components/neo/InlineWarning";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError } from "../api/client";
-import { color, font, shadow } from "../theme/neobrutalist";
+import { color, font, shadow, textColor } from "../theme/neobrutalist";
 import { SkeletonTable } from "../components/neo/Skeleton";
 import type { InviteMemberResponse, TeamMember, TeamResponse, TeamRole } from "../types";
 
@@ -82,7 +82,7 @@ function RoleMatrixPanel({ rows }: { rows: TeamResponse["roleMatrix"] }) {
             </div>
             {([row.owner, row.operator, row.viewer] as const).map((flag, i) => (
               <div key={i} style={{ padding: "0 12px", width: 100 }}>
-                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: flag ? color.green : color.ink60 }}>
+                <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 13, color: flag ? textColor.green : color.ink60 }}>
                   {flag ? "✓" : "—"}
                 </span>
               </div>
@@ -161,7 +161,7 @@ function MemberTable({
                       </button>
                     )}
                     <span style={{ color: color.ink60 }}>·</span>
-                    <button type="button" onClick={() => onRemove(m)} disabled={pendingId === m.id} style={{ ...linkBtnStyle, color: color.pink }}>
+                    <button type="button" onClick={() => onRemove(m)} disabled={pendingId === m.id} style={{ ...linkBtnStyle, color: textColor.pink }}>
                       REMOVE
                     </button>
                   </>
@@ -221,7 +221,7 @@ function MemberTable({
                       </button>
                     )}
                     <span style={{ color: color.ink60 }}>·</span>
-                    <button type="button" onClick={() => onRemove(m)} disabled={pendingId === m.id} style={{ ...linkBtnStyle, color: color.pink }}>
+                    <button type="button" onClick={() => onRemove(m)} disabled={pendingId === m.id} style={{ ...linkBtnStyle, color: textColor.pink }}>
                       REMOVE
                     </button>
                   </>
@@ -247,7 +247,7 @@ const linkBtnStyle: React.CSSProperties = {
   fontFamily: font.body,
   fontWeight: 500,
   fontSize: 12.5,
-  color: color.blue,
+  color: textColor.blue,
 };
 
 function InviteDrawer({ onClose, onInvited }: { onClose: () => void; onInvited: (res: InviteMemberResponse) => void }) {
@@ -451,7 +451,7 @@ export default function Team() {
             Invite member
           </NeoButton>
           {seatsFull && (
-            <span style={{ marginLeft: 12, fontFamily: font.body, fontSize: 12.5, color: color.pink }}>
+            <span style={{ marginLeft: 12, fontFamily: font.body, fontSize: 12.5, color: textColor.pink }}>
               Seats are full — remove a member or upgrade your license to invite more.
             </span>
           )}

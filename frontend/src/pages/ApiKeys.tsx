@@ -24,7 +24,7 @@ import NeoCheckbox from "../components/neo/NeoCheckbox";
 import InlineWarning from "../components/neo/InlineWarning";
 import { SkeletonTable } from "../components/neo/Skeleton";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import type { ApiKeyRecord, ApiKeyScope, ApiKeysResponse, CreateApiKeyResponse } from "../types";
 
 const SCOPE_OPTIONS: { scope: ApiKeyScope; label: string }[] = [
@@ -152,7 +152,7 @@ function KeysTable({
                   fontFamily: font.body,
                   fontWeight: 500,
                   fontSize: 12,
-                  color: color.pink,
+                  color: textColor.pink,
                 }}
               >
                 REVOKE
@@ -194,7 +194,7 @@ function KeysTable({
                   fontFamily: font.body,
                   fontWeight: 700,
                   fontSize: 12,
-                  color: color.pink,
+                  color: textColor.pink,
                 }}
               >
                 REVOKE

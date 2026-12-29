@@ -26,7 +26,7 @@ import NeoRadio from "../components/neo/NeoRadio";
 import InlineWarning from "../components/neo/InlineWarning";
 import { SkeletonCard, SkeletonTable } from "../components/neo/Skeleton";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import { EXPORT_COLUMN_GROUPS } from "../types";
 import type { ExportColumnGroup, ExportFormat, ExportRecord, JobDetail } from "../types";
 
@@ -217,7 +217,7 @@ function ExportHistoryTable({
             </div>
             <div style={{ padding: "0 12px", height: 40, display: "flex", alignItems: "center", gap: 8, minWidth: 180, flex: 1 }}>
               {record.downloadUrl && !record.expired ? (
-                <button type="button" onClick={() => handleDownload(record)} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.blue }}>
+                <button type="button" onClick={() => handleDownload(record)} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: textColor.blue }}>
                   DOWNLOAD
                 </button>
               ) : (
@@ -230,7 +230,7 @@ function ExportHistoryTable({
                 type="button"
                 onClick={() => deleteExport.mutate(record.id)}
                 disabled={deleteExport.isPending}
-                style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.blue }}
+                style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: textColor.blue }}
               >
                 DELETE
               </button>

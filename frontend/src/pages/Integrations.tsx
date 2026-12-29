@@ -15,7 +15,7 @@ import NeoCheckbox from "../components/neo/NeoCheckbox";
 import InlineWarning from "../components/neo/InlineWarning";
 import { SkeletonCard } from "../components/neo/Skeleton";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import type { IntegrationCard, IntegrationProvider, WebhookConfig, WebhookSecretResponse } from "../types";
 
 const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
@@ -303,7 +303,7 @@ function WebhookConfigPanel() {
           fontFamily: font.body,
           fontWeight: 700,
           fontSize: 11.5,
-          color: color.blue,
+          color: textColor.blue,
           display: "block",
         }}
       >
@@ -445,7 +445,7 @@ function WebhookConfigPanel() {
             <button
               type="button"
               onClick={() => navigate("/integrations/webhooks/webhooks")}
-              style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: color.blue }}
+              style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: textColor.blue }}
             >
               View delivery log →
             </button>

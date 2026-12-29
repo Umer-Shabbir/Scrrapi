@@ -3,9 +3,7 @@
 //
 // The search is per postal code: search down Country -> State -> City, then take
 // some or all of that area's ZIPs, and each one becomes its own Maps search.
-// Two ways in, same as before: the geo cascade (ZipCascadeSelect, reused as-is
-// -- still plain MUI Autocomplete, since a full restyle of that component is
-// out of scope for this screen) and straight typing.
+// Two ways in, same as before: the geo cascade (ZipCascadeSelect) and straight typing.
 //
 // Figma also shows Radius/Polygon tabs and "Saved Area Sets" -- neither has a
 // backend (no GeoJSON/radius geo search, no set registry). Radius/Polygon are
@@ -304,7 +302,8 @@ export default function Locations() {
       )}
 
       <div className="neo-responsive-row" style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
-        <Card title="ADD AREAS">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Card title="ADD AREAS">
           <div style={{ display: "flex", gap: 24, borderBottom: `2px solid ${color.rule}` }}>
             {TABS.map((t) => {
               const disabled = false;
@@ -352,10 +351,25 @@ export default function Locations() {
                   <span style={{ fontFamily: font.body, fontSize: 13, color: color.ink }}>Cities</span>
                 </label>
               </div>
-              <div style={{ display: "flex", gap: 12 }}>
-                <input value={radiusCenterLat} onChange={e => setRadiusCenterLat(e.target.value)} placeholder="Lat (e.g. 30.2672)" style={{ flex: 1, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
-                <input value={radiusCenterLon} onChange={e => setRadiusCenterLon(e.target.value)} placeholder="Lon (e.g. -97.7431)" style={{ flex: 1, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
-                <input value={radiusKm} onChange={e => setRadiusKm(e.target.value)} placeholder="Radius (km)" style={{ width: 100, flexShrink: 0, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <input
+                  value={radiusCenterLat}
+                  onChange={e => setRadiusCenterLat(e.target.value)}
+                  placeholder="Lat (e.g. 30.2672)"
+                  style={{ flex: 1, minWidth: 140, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
+                <input
+                  value={radiusCenterLon}
+                  onChange={e => setRadiusCenterLon(e.target.value)}
+                  placeholder="Lon (e.g. -97.7431)"
+                  style={{ flex: 1, minWidth: 140, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
+                <input
+                  value={radiusKm}
+                  onChange={e => setRadiusKm(e.target.value)}
+                  placeholder="Radius (km)"
+                  style={{ width: 120, flexShrink: 0, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <NeoButton variant="primary" disabled={!radiusCenterLat || !radiusCenterLon || !radiusKm || radiusLoading} onClick={performRadiusSearch}>
@@ -377,11 +391,31 @@ export default function Locations() {
                   <span style={{ fontFamily: font.body, fontSize: 13, color: color.ink }}>Cities</span>
                 </label>
               </div>
-              <div style={{ display: "flex", gap: 12 }}>
-                <input value={boundsMinLat} onChange={e => setBoundsMinLat(e.target.value)} placeholder="Min Lat" style={{ flex: 1, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
-                <input value={boundsMaxLat} onChange={e => setBoundsMaxLat(e.target.value)} placeholder="Max Lat" style={{ flex: 1, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
-                <input value={boundsMinLon} onChange={e => setBoundsMinLon(e.target.value)} placeholder="Min Lon" style={{ flex: 1, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
-                <input value={boundsMaxLon} onChange={e => setBoundsMaxLon(e.target.value)} placeholder="Max Lon" style={{ flex: 1, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, boxSizing: "border-box" }} />
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <input
+                  value={boundsMinLat}
+                  onChange={e => setBoundsMinLat(e.target.value)}
+                  placeholder="Min Lat"
+                  style={{ flex: 1, minWidth: 110, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
+                <input
+                  value={boundsMaxLat}
+                  onChange={e => setBoundsMaxLat(e.target.value)}
+                  placeholder="Max Lat"
+                  style={{ flex: 1, minWidth: 110, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
+                <input
+                  value={boundsMinLon}
+                  onChange={e => setBoundsMinLon(e.target.value)}
+                  placeholder="Min Lon"
+                  style={{ flex: 1, minWidth: 110, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
+                <input
+                  value={boundsMaxLon}
+                  onChange={e => setBoundsMaxLon(e.target.value)}
+                  placeholder="Max Lon"
+                  style={{ flex: 1, minWidth: 110, height: 40, border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink, boxSizing: "border-box" }}
+                />
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <NeoButton variant="primary" disabled={!boundsMinLat || !boundsMaxLat || !boundsMinLon || !boundsMaxLon || boundsLoading} onClick={performBoundsSearch}>
@@ -428,7 +462,7 @@ export default function Locations() {
                     e.preventDefault();
                     commitTyped();
                   }}
-                  style={{ width: "100%", height: 40, boxSizing: "border-box", border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13 }}
+                  style={{ width: "100%", height: 40, boxSizing: "border-box", border: `3px solid ${color.ink}`, padding: "0 12px", fontFamily: font.body, fontSize: 13, background: color.white, color: color.ink }}
                 />
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -444,7 +478,8 @@ export default function Locations() {
           )}
 
           {notice && <p style={{ margin: 0, fontFamily: font.body, fontSize: 12, color: color.ink60 }}>{notice}</p>}
-        </Card>
+          </Card>
+        </div>
 
         <div className="neo-responsive-fill" style={{ width: 380, flexShrink: 0, display: "flex", flexDirection: "column", gap: 20 }}>
           <Card title="MAP PREVIEW">

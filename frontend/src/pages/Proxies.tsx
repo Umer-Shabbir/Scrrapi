@@ -18,7 +18,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import NeoButton from "../components/neo/NeoButton";
 import InlineWarning from "../components/neo/InlineWarning";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import type { ProxyBulkResponse, ProxyProtocol, ProxyRecord, ProxyStats, ProxyTestResult } from "../types";
 
 const STATUS_FILL: Record<string, string> = {
@@ -166,10 +166,10 @@ function AddProxiesPanel({ onAdded }: { onAdded: () => void }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div style={{ display: "flex", gap: 16, fontFamily: font.body, fontSize: 12 }}>
           <span style={{ color: color.ink }}>
-            <span style={{ color: color.green }}>●</span> {feedback ? feedback.created : validLines.length} accepted
+            <span style={{ color: textColor.green }}>●</span> {feedback ? feedback.created : validLines.length} accepted
           </span>
           <span style={{ color: color.ink }}>
-            <span style={{ color: color.pink }}>●</span> {invalidCount} rejected
+            <span style={{ color: textColor.pink }}>●</span> {invalidCount} rejected
           </span>
           <span style={{ color: color.ink60 }}>
             <span style={{ color: color.ink60 }}>●</span> {feedback ? feedback.skipped : 0} duplicate skipped
@@ -256,19 +256,19 @@ function ProxyRow({ proxy, onChanged, rowIndex }: { proxy: ProxyRecord; onChange
         </span>
       </div>
       <div style={{ padding: "0 12px", height: 40, display: "flex", alignItems: "center", gap: 8, flex: 1, flexWrap: "wrap" }}>
-        <button type="button" onClick={() => test.mutate()} disabled={isRetired || test.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : color.blue }}>
+        <button type="button" onClick={() => test.mutate()} disabled={isRetired || test.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
           TEST
         </button>
         <span style={{ color: color.ink60 }}>·</span>
-        <button type="button" onClick={() => disable.mutate()} disabled={isRetired || disable.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : color.blue }}>
+        <button type="button" onClick={() => disable.mutate()} disabled={isRetired || disable.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
           DISABLE
         </button>
         <span style={{ color: color.ink60 }}>·</span>
-        <button type="button" onClick={() => drain.mutate()} disabled={isRetired || drain.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : color.blue }}>
+        <button type="button" onClick={() => drain.mutate()} disabled={isRetired || drain.isPending} style={{ border: "none", background: "transparent", cursor: isRetired ? "default" : "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12, color: isRetired ? color.ink60 : textColor.blue }}>
           DRAIN
         </button>
         <span style={{ color: color.ink60 }}>·</span>
-        <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.pink }}>
+        <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>
           DELETE
         </button>
         {testResult && (
@@ -315,8 +315,8 @@ export default function Proxies() {
 
       {allRetired && (
         <div style={{ background: color.pink, border: `3px solid ${color.ink}`, padding: "10px 14px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.white }}>!</span>
-          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.white }}>
+          <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.ink }}>!</span>
+          <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 13, color: color.ink }}>
             All proxies are retired — scraping will fail until new proxies are added.
           </p>
         </div>
@@ -447,7 +447,7 @@ export default function Proxies() {
                     <button
                       type="button"
                       onClick={() => api.post(`/api/proxies/${proxy.id}/test`).then(refresh)}
-                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: color.blue }}
+                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: textColor.blue }}
                     >
                       TEST
                     </button>
@@ -455,7 +455,7 @@ export default function Proxies() {
                     <button
                       type="button"
                       onClick={() => api.del(`/api/proxies/${proxy.id}`).then(refresh)}
-                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: color.pink }}
+                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: textColor.pink }}
                     >
                       DELETE
                     </button>

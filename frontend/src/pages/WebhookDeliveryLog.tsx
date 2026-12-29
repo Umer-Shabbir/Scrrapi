@@ -30,7 +30,7 @@ import NeoButton from "../components/neo/NeoButton";
 import InlineWarning from "../components/neo/InlineWarning";
 import { SkeletonTable, SkeletonCard } from "../components/neo/Skeleton";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 
 interface WebhookDelivery {
   id: string;
@@ -191,7 +191,7 @@ export default function WebhookDeliveryLog() {
       </p>
 
       {logQuery.isError && (
-        <p style={{ margin: "0 0 16px", fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.pink }}>
+        <p style={{ margin: "0 0 16px", fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>
           ✕ {logQuery.error instanceof ApiError ? logQuery.error.message : "Couldn't reach the API server"}
         </p>
       )}
@@ -297,7 +297,7 @@ export default function WebhookDeliveryLog() {
                               fontFamily: font.body,
                               fontWeight: 500,
                               fontSize: 12.5,
-                              color: disabled ? color.ink60 : color.blue,
+                              color: disabled ? color.ink60 : textColor.blue,
                             }}
                           >
                             {replayingId === d.id ? "REPLAYING…" : "REPLAY"}
@@ -373,7 +373,7 @@ export default function WebhookDeliveryLog() {
                       fontFamily: font.body,
                       fontWeight: 500,
                       fontSize: 12.5,
-                      color: disabled ? color.ink60 : color.blue,
+                      color: disabled ? color.ink60 : textColor.blue,
                     }}
                   >
                     {replayingId === d.id ? "REPLAYING…" : "REPLAY"}
@@ -387,7 +387,7 @@ export default function WebhookDeliveryLog() {
       </div>
 
       {replay.isError && (
-        <p style={{ margin: "12px 0 0", fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.pink }}>
+        <p style={{ margin: "12px 0 0", fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>
           ✕ {replay.error instanceof ApiError ? replay.error.message : "Replay failed"}
         </p>
       )}

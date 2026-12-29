@@ -16,7 +16,7 @@ import NeoButton from "../components/neo/NeoButton";
 import { SkeletonTable } from "../components/neo/Skeleton";
 import InlineWarning from "../components/neo/InlineWarning";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import type {
   SuppressionBulkResponse,
   SuppressionCreateResponse,
@@ -174,7 +174,7 @@ function BulkModal({
           <button
             type="button"
             onClick={() => fileInput.current?.click()}
-            style={{ alignSelf: "flex-start", border: "3px solid transparent", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: color.blue, textTransform: "uppercase" }}
+            style={{ alignSelf: "flex-start", border: "3px solid transparent", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.blue, textTransform: "uppercase" }}
           >
             Upload .txt/.csv instead
           </button>
@@ -381,7 +381,7 @@ export default function Suppression() {
                     type="button"
                     onClick={() => deleteEntry.mutate(entry.id)}
                     disabled={deleteEntry.isPending}
-                    style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: color.blue }}
+                    style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 500, fontSize: 12.5, color: textColor.blue }}
                   >
                     REMOVE
                   </button>
@@ -426,7 +426,7 @@ export default function Suppression() {
                     type="button"
                     onClick={() => deleteEntry.mutate(entry.id)}
                     disabled={deleteEntry.isPending}
-                    style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: color.pink }}
+                    style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, fontFamily: font.body, fontWeight: 700, fontSize: 11.5, color: textColor.pink }}
                   >
                     REMOVE
                   </button>

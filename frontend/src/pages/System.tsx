@@ -21,7 +21,7 @@ import { useQuery } from "@tanstack/react-query";
 import NeoButton from "../components/neo/NeoButton";
 import { SkeletonCard } from "../components/neo/Skeleton";
 import { api, ApiError } from "../api/client";
-import { color, font } from "../theme/neobrutalist";
+import { color, font, textColor } from "../theme/neobrutalist";
 import type { ComponentStatus, SystemHealthResponse } from "../types";
 
 const COMPONENT_LABELS: [keyof SystemHealthResponse["components"], string][] = [
@@ -43,7 +43,7 @@ function ComponentTile({ label, status }: { label: string; status: ComponentStat
       </div>
       <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: color.ink }}>{up ? "UP" : "DOWN"}</span>
       {status.error && (
-        <span style={{ fontFamily: font.mono, fontSize: 9.5, color: color.pink, wordBreak: "break-word" }}>{status.error}</span>
+        <span style={{ fontFamily: font.mono, fontSize: 9.5, color: textColor.pink, wordBreak: "break-word" }}>{status.error}</span>
       )}
     </div>
   );
@@ -161,7 +161,7 @@ function GeoSeedPanel({ geoSeed }: { geoSeed: SystemHealthResponse["geoSeed"] })
         <div key={label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontFamily: font.mono, fontSize: 12, color: color.ink }}>{label}</span>
           <div style={{ flex: 1 }} />
-          <span style={{ fontFamily: font.mono, fontSize: 12, color: count > 0 ? color.green : color.ink60 }}>
+          <span style={{ fontFamily: font.mono, fontSize: 12, color: count > 0 ? textColor.green : color.ink60 }}>
             {count.toLocaleString()}
           </span>
         </div>

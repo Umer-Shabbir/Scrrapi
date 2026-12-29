@@ -557,12 +557,12 @@ function StepReview({ name, onNameChange, runChoice, onRunChoiceChange, saveAsTe
         </div>
       </div>
 
-      <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <NeoCheckbox checked={saveAsTemplate} onChange={() => onSaveAsTemplateChange(!saveAsTemplate)} />
-        <span style={{ fontFamily: font.body, fontSize: 13, color: color.ink }} onClick={() => onSaveAsTemplateChange(!saveAsTemplate)}>
+        <span style={{ fontFamily: font.body, fontSize: 13, color: color.ink, cursor: "pointer" }} onClick={() => onSaveAsTemplateChange(!saveAsTemplate)}>
           Save this configuration as a reusable template
         </span>
-      </label>
+      </div>
 
       <div style={{ background: color.sand, border: `2px solid ${color.ink}`, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         <SummaryRow label="Source" value={draft.source === "bing" ? "Bing Maps" : "Google Maps"} />

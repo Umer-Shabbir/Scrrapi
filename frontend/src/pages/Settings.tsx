@@ -63,7 +63,7 @@ function SectionShell({
       <div
         style={{
           background: danger ? color.pink : color.sand,
-          color: danger ? color.white : color.ink,
+          color: color.ink,
           padding: "14px 16px",
           display: "flex",
           alignItems: "center",
