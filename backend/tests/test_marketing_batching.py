@@ -25,6 +25,7 @@ from app.db.models.user import User
 from app.marketing.batching import compute_node_queue_telemetry, get_queue_meta
 from app.marketing.engine import run_automation_batch
 from app.marketing.graph import index_graph, validate_graph
+from app.marketing.time_utils import utc_now
 
 
 @pytest.fixture()
@@ -731,7 +732,7 @@ def test_node_control_apis_and_edge_queues(db_session: Session, test_user: User)
     app.dependency_overrides[get_current_user] = _override_user
     try:
         client = TestClient(app)
-        t0 = datetime(2026, 12, 29, 15, 0, 0)
+        t0 = utc_now()
         ls = LeadSet(id=uuid.uuid4(), owner_id=test_user.id, name="API Queue Set")
         db_session.add(ls)
         db_session.commit()
