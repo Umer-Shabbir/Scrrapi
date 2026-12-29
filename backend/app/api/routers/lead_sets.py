@@ -558,11 +558,19 @@ def list_leads(
 
     if sort_by == "score" or needs_py_rules:
         if needs_py_rules and match_mode == "any":
-            ordered_stmt = _apply_sort(stmt, sort_by, direction_desc) if sort_by != "score" else stmt.order_by(Result.scraped_at.desc())
+            ordered_stmt = (
+                _apply_sort(stmt, sort_by, direction_desc)
+                if sort_by != "score"
+                else stmt.order_by(Result.scraped_at.desc())
+            )
             all_rows = db.execute(ordered_stmt).scalars().all()
             all_rows = _apply_py_rules(db, user, all_rows, match_mode, rules, weights)
         elif needs_py_rules:
-            ordered_stmt = _apply_sort(stmt, sort_by, direction_desc) if sort_by != "score" else stmt.order_by(Result.scraped_at.desc())
+            ordered_stmt = (
+                _apply_sort(stmt, sort_by, direction_desc)
+                if sort_by != "score"
+                else stmt.order_by(Result.scraped_at.desc())
+            )
             all_rows = db.execute(ordered_stmt).scalars().all()
             score_rules = [r for r in rules if r["field"] == "score"]
             all_rows = _apply_py_rules(db, user, all_rows, "all", score_rules, weights)
@@ -820,7 +828,9 @@ def export_leads(
         direction_desc = sort_dir.lower() != "asc"
         if sort_by == "score" or needs_py_rules:
             weights = get_score_weights(db)
-            ordered_stmt = stmt if sort_by == "score" else _apply_sort(stmt, sort_by, direction_desc)
+            ordered_stmt = (
+                stmt if sort_by == "score" else _apply_sort(stmt, sort_by, direction_desc)
+            )
             all_rows = db.execute(ordered_stmt).scalars().all()
             if needs_py_rules:
                 if match_mode == "any":
@@ -1799,8 +1809,16 @@ def _build_filtered_leads_query(
         stmt = stmt.where(Result.scraped_at >= after_dt)
     before_dt = _parse_iso_dt(scraped_before)
     if before_dt is not None:
-        is_date_only = bool(scraped_before) and len(scraped_before.strip()) == 10 and "T" not in scraped_before
-        end_dt = before_dt + timedelta(days=1) - timedelta(microseconds=1) if is_date_only else before_dt
+        is_date_only = (
+            bool(scraped_before)
+            and len(scraped_before.strip()) == 10
+            and "T" not in scraped_before
+        )
+        end_dt = (
+            before_dt + timedelta(days=1) - timedelta(microseconds=1)
+            if is_date_only
+            else before_dt
+        )
         stmt = stmt.where(Result.scraped_at <= end_dt)
 
     if rules:

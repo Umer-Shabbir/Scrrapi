@@ -553,8 +553,9 @@ def test_custom_filter_rules_and_select_all_ids(env) -> None:
     db.commit()
 
     # has_address quick flag (true/false) + trimmed check
-    assert c.get("/api/lead-sets/leads?has_address=false").json()["total"] == 1
-    assert c.get("/api/lead-sets/leads?has_address=false").json()["items"][0]["id"] == str(r_blank.id)
+    res_no_addr = c.get("/api/lead-sets/leads?has_address=false").json()
+    assert res_no_addr["total"] == 1
+    assert res_no_addr["items"][0]["id"] == str(r_blank.id)
     assert c.get("/api/lead-sets/leads?has_address=true").json()["total"] == 4
     assert c.get("/api/lead-sets/leads?has_socials=false").json()["total"] == 4
 
@@ -614,7 +615,7 @@ def test_custom_filter_rules_and_select_all_ids(env) -> None:
     assert ids_trunc["total"] == 5
     assert ids_trunc["truncated"] is True
 
-    # Negated text operator preserves NULL rows (r_acme_old has email=None, r_gamma=None, r_blank=None)
+    # Negated text operator preserves NULL rows (r_acme_old, r_gamma, r_blank have email=None)
     f_not_email = json.dumps({
         "match": "all",
         "rules": [{"field": "email", "op": "not_contains", "value": "acme"}],
@@ -624,13 +625,22 @@ def test_custom_filter_rules_and_select_all_ids(env) -> None:
     assert str(env["r_acme_new"].id) not in {r["id"] for r in res_not["items"]}
 
     # Virtual job_name + job_source + socials + date filters
-    f_job = json.dumps({"match": "all", "rules": [{"field": "job_source", "op": "equals", "value": "bing"}]})
+    f_job = json.dumps({
+        "match": "all",
+        "rules": [{"field": "job_source", "op": "equals", "value": "bing"}],
+    })
     assert c.get("/api/lead-sets/leads", params={"filters": f_job}).json()["total"] == 3
 
-    f_socials = json.dumps({"match": "all", "rules": [{"field": "socials", "op": "contains", "value": "betaelectric"}]})
+    f_socials = json.dumps({
+        "match": "all",
+        "rules": [{"field": "socials", "op": "contains", "value": "betaelectric"}],
+    })
     assert c.get("/api/lead-sets/leads", params={"filters": f_socials}).json()["total"] == 1
 
-    f_date_on = json.dumps({"match": "all", "rules": [{"field": "scraped_at", "op": "on", "value": "2026-12-03"}]})
+    f_date_on = json.dumps({
+        "match": "all",
+        "rules": [{"field": "scraped_at", "op": "on", "value": "2026-12-03"}],
+    })
     assert c.get("/api/lead-sets/leads", params={"filters": f_date_on}).json()["total"] == 1
 
     # Export works with custom filters JSON param
@@ -640,7 +650,11 @@ def test_custom_filter_rules_and_select_all_ids(env) -> None:
     assert "Acme Plumbing" not in exp.content.decode("utf-8")
 
     # Validation errors return 422
-    assert c.get("/api/lead-sets/leads", params={"filters": "{bad"}).status_code == 422
-    assert c.get("/api/lead-sets/leads", params={"filters": json.dumps({"match": "all", "rules": [{"field": "drop_table", "op": "is_empty"}]})}).status_code == 422
-    assert c.get("/api/lead-sets/leads", params={"filters": json.dumps({"match": "all", "rules": [{"field": "website", "op": "bogus"}]})}).status_code == 422
-    assert c.get("/api/lead-sets/leads", params={"filters": json.dumps({"match": "xor", "rules": []})}).status_code == 422
+    bad_filters = [
+        "{bad",
+        json.dumps({"match": "all", "rules": [{"field": "drop_table", "op": "is_empty"}]}),
+        json.dumps({"match": "all", "rules": [{"field": "website", "op": "bogus"}]}),
+        json.dumps({"match": "xor", "rules": []}),
+    ]
+    for payload in bad_filters:
+        assert c.get("/api/lead-sets/leads", params={"filters": payload}).status_code == 422
