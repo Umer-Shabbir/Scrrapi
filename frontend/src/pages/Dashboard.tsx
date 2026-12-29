@@ -78,7 +78,6 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 const TILE_FILLS = [color.yellow, color.green, color.pink, color.blue] as const;
 
 function StatTile({ label, value, fill }: { label: string; value: string; fill: string }) {
-  const isPink = fill === color.pink;
   return (
     <div
       style={{
@@ -90,7 +89,7 @@ function StatTile({ label, value, fill }: { label: string; value: string; fill: 
         display: "flex",
         flexDirection: "column",
         gap: 8,
-        color: isPink ? color.white : color.ink,
+        color: color.ink,
         boxSizing: "border-box",
       }}
     >
@@ -164,57 +163,96 @@ function QuickStart() {
 
   return (
     <Panel title="Quick start">
-      <div style={{ display: "flex", gap: 24, width: "100%" }}>
-        <QuickChipField
-          label="Keywords"
-          values={draft.keywords}
-          hint={`${draft.keywords.length} keyword${draft.keywords.length === 1 ? "" : "s"} queued`}
-          placeholder="plumber, roofing contractor"
-          onAdd={(raw) => draft.addKeywords(raw.split(KEYWORD_SEPARATORS))}
-          onRemove={draft.removeKeyword}
-        />
-        <QuickChipField
-          label="Areas queued"
-          values={draft.locations.map((l) => l.label)}
-          hint={`${draft.locations.length} area${draft.locations.length === 1 ? "" : "s"} queued`}
-          placeholder="Add areas from the Locations page"
-          readOnly
-          onRemoveById={(label) => {
-            const match = draft.locations.find((l) => l.label === label);
-            if (match) draft.removeLocation(match.id);
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 16, width: "100%" }}>
+          <QuickChipField
+            label="Keywords"
+            values={draft.keywords}
+            placeholder="plumber, roofing contractor"
+            onAdd={(raw) => draft.addKeywords(raw.split(KEYWORD_SEPARATORS))}
+            onRemove={draft.removeKeyword}
+          />
+          <QuickChipField
+            label="Areas"
+            values={draft.locations.map((l) => l.label)}
+            placeholder="Add in Locations →"
+            onEmptyClick={() => navigate("/locations")}
+            readOnly
+            onRemoveById={(label) => {
+              const match = draft.locations.find((l) => l.label === label);
+              if (match) draft.removeLocation(match.id);
+            }}
+          />
+        </div>
+
+        {licenseBlocked && (
+          <InlineWarning tone="pink" fontSize={12} fontWeight={700}>
+            No active license on this account — job creation is gated. See the Account page.
+          </InlineWarning>
+        )}
+        {createJob.isError && (
+          <InlineWarning tone="pink" fontSize={12} fontWeight={700}>
+            {createJob.error instanceof ApiError
+              ? createJob.error.message
+              : "Couldn't reach the API server"}
+          </InlineWarning>
+        )}
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            borderTop: `1px solid ${color.rule}`,
+            paddingTop: 12,
           }}
-        />
-      </div>
+        >
+          <div
+            title="One search per keyword × area pair."
+            style={{ display: "flex", alignItems: "baseline", gap: 8, cursor: "default" }}
+          >
+            <span
+              style={{
+                fontFamily: font.head,
+                fontSize: 20,
+                lineHeight: 1,
+                fontVariantNumeric: "tabular-nums",
+                color: draft.targetCount > 0 ? color.ink : color.ink60,
+                opacity: draft.targetCount > 0 ? 1 : 0.45,
+              }}
+            >
+              {draft.targetCount}
+            </span>
+            <span
+              style={{
+                fontFamily: font.body,
+                fontWeight: 700,
+                fontSize: 10,
+                letterSpacing: "0.45px",
+                textTransform: "uppercase",
+                color: color.ink60,
+              }}
+            >
+              Target{draft.targetCount === 1 ? "" : "s"}
+            </span>
+            {draft.targetCount > 0 && (
+              <span style={{ fontFamily: font.mono, fontSize: 11, color: color.ink60 }}>
+                {draft.keywords.length} × {draft.locations.length}
+              </span>
+            )}
+          </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 24, flexWrap: "wrap" }}>
-        <p style={{ margin: 0, fontFamily: font.head, fontSize: 18, color: color.ink }}>
-          {draft.targetCount} TARGET{draft.targetCount === 1 ? "" : "S"} WILL BE QUEUED
-        </p>
-        <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink60 }}>
-          One search per keyword × area pair.
-        </p>
-      </div>
-
-      {licenseBlocked && (
-        <InlineWarning tone="pink" fontSize={12} fontWeight={700}>
-          No active license on this account — job creation is gated. See the Account page.
-        </InlineWarning>
-      )}
-      {createJob.isError && (
-        <InlineWarning tone="pink" fontSize={12} fontWeight={700}>
-          {createJob.error instanceof ApiError
-            ? createJob.error.message
-            : "Couldn't reach the API server"}
-        </InlineWarning>
-      )}
-
-      <div style={{ display: "flex", gap: 16 }}>
-        <NeoButton variant="primary" loading={createJob.isPending} disabled={!canStart} onClick={() => createJob.mutate()}>
-          Start job
-        </NeoButton>
-        <NeoButton variant="secondary" onClick={() => navigate("/jobs/new")}>
-          Open full wizard
-        </NeoButton>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <NeoButton variant="secondary" size="sm" onClick={() => navigate("/jobs/new")}>
+              Full wizard
+            </NeoButton>
+            <NeoButton variant="primary" size="sm" loading={createJob.isPending} disabled={!canStart} onClick={() => createJob.mutate()}>
+              Start job
+            </NeoButton>
+          </div>
+        </div>
       </div>
     </Panel>
   );
@@ -223,37 +261,70 @@ function QuickStart() {
 interface QuickChipFieldProps {
   label: string;
   values: string[];
-  hint: string;
   placeholder: string;
   onAdd?: (raw: string) => void;
   onRemove?: (value: string) => void;
   onRemoveById?: (value: string) => void;
+  onEmptyClick?: () => void;
   readOnly?: boolean;
 }
 
-function QuickChipField({ label, values, hint, placeholder, onAdd, onRemove, onRemoveById, readOnly }: QuickChipFieldProps) {
+function QuickChipField({ label, values, placeholder, onAdd, onRemove, onRemoveById, onEmptyClick, readOnly }: QuickChipFieldProps) {
   const remove = onRemove ?? onRemoveById;
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: "10.5px", letterSpacing: "0.3675px", textTransform: "uppercase", color: color.ink }}>
-        {label}
-      </p>
-      <div style={{ border: `3px solid ${color.ink}`, minHeight: 40, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", padding: "6px 12px", background: color.white, boxSizing: "border-box" }}>
-        {values.length === 0 && !readOnly && (
-          <input
-            placeholder={placeholder}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              const value = (e.target as HTMLInputElement).value.trim();
-              if (!value) return;
-              onAdd?.(value);
-              (e.target as HTMLInputElement).value = "";
-            }}
-            style={{ border: "none", outline: "none", fontFamily: font.body, fontSize: 13, flex: 1, minWidth: 120 }}
-          />
-        )}
+    <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 10.5, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink }}>
+          {label}
+        </p>
+        <span
+          style={{
+            fontFamily: font.mono,
+            fontSize: 10.5,
+            fontVariantNumeric: "tabular-nums",
+            color: color.ink60,
+            opacity: values.length > 0 ? 1 : 0.5,
+          }}
+        >
+          {values.length}
+        </span>
+      </div>
+      <div
+        style={{
+          border: `2px solid ${color.ink}`,
+          height: 92,
+          overflowY: "auto",
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 5,
+          alignItems: "flex-start",
+          alignContent: "flex-start",
+          padding: "8px 10px",
+          background: color.white,
+          boxSizing: "border-box",
+        }}
+      >
         {values.length === 0 && readOnly && (
-          <span style={{ fontFamily: font.body, fontSize: 12, color: color.ink60 }}>{placeholder}</span>
+          onEmptyClick ? (
+            <button
+              type="button"
+              onClick={onEmptyClick}
+              style={{
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                cursor: "pointer",
+                fontFamily: font.body,
+                fontWeight: 600,
+                fontSize: 12,
+                color: color.ink60,
+              }}
+            >
+              {placeholder}
+            </button>
+          ) : (
+            <span style={{ fontFamily: font.body, fontSize: 12, color: color.ink60 }}>{placeholder}</span>
+          )
         )}
         {values.map((value) => (
           <span
@@ -261,32 +332,42 @@ function QuickChipField({ label, values, hint, placeholder, onAdd, onRemove, onR
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 6,
-              border: `2px solid ${color.ink}`,
-              background: color.white,
-              padding: "3px 8px",
+              gap: 5,
+              background: color.sand,
+              padding: "2px 7px",
               fontFamily: font.body,
-              fontWeight: 500,
-              fontSize: "12.5px",
+              fontWeight: 600,
+              fontSize: 11.5,
               color: color.ink,
             }}
           >
-            {value.toUpperCase()}
+            {value}
             {remove && (
               <button
                 type="button"
+                aria-label={`Remove ${value}`}
                 onClick={() => remove(value)}
-                style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", fontSize: 10, color: color.ink }}
+                style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", fontSize: 10, lineHeight: 1, color: color.ink60 }}
               >
                 ✕
               </button>
             )}
           </span>
         ))}
+        {!readOnly && (
+          <input
+            placeholder={values.length === 0 ? placeholder : "Add..."}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (!value) return;
+              onAdd?.(value);
+              (e.target as HTMLInputElement).value = "";
+            }}
+            style={{ border: "none", outline: "none", fontFamily: font.body, fontSize: 12.5, flex: 1, minWidth: 100, background: "transparent", color: color.ink }}
+          />
+        )}
       </div>
-      <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 10, letterSpacing: "0.4px", textTransform: "uppercase", color: color.ink60 }}>
-        {hint}
-      </p>
     </div>
   );
 }

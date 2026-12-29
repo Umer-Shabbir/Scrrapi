@@ -24,7 +24,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import NeoButton from "./neo/NeoButton";
-import { color, font, shadow } from "../theme/neobrutalist";
+import { color, font, shadow, textColor } from "../theme/neobrutalist";
 
 const TOUR_DONE_KEY = "onboarding.tourDone";
 
@@ -75,7 +75,7 @@ const TOUR_STEPS: { anchor: "jobs" | "categories" | "locations" | "templates" | 
   },
   {
     anchor: "suppression",
-    title: "6. Supression Lists",
+    title: "6. Suppression Lists",
     body: "Keep track of businesses you’ve already contacted so they are filtered out dynamically.",
   },
   {
@@ -102,26 +102,28 @@ const TOUR_STEPS: { anchor: "jobs" | "categories" | "locations" | "templates" | 
 
 function StepBar({ total, current }: { total: number; current: number }) {
   return (
-    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+    <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
       {Array.from({ length: total }, (_, i) => (
         <div
           key={i}
           style={{
-            width: 28,
+            flex: "1 1 8px",
+            minWidth: 8,
+            maxWidth: 28,
             height: current <= 3 ? 6 : 4,
             border: current <= 3 ? `2px solid ${color.ink}` : "none",
             background: i + 1 < current ? color.ink : i + 1 === current ? color.yellow : color.sand,
           }}
         />
       ))}
-      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: current <= 3 ? color.ink60 : color.blue, whiteSpace: "nowrap", marginLeft: 4 }}>
+      <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 11, color: current <= 3 ? color.ink60 : textColor.blue, whiteSpace: "nowrap", marginLeft: 4 }}>
         STEP {current} OF {total}
       </span>
     </div>
   );
 }
 
-function ComplianceModal({ pane, onNext, pending }: { pane: number; onNext: () => void; pending: boolean }) {
+function ComplianceModal({ pane, onNext, pending, error }: { pane: number; onNext: () => void; pending: boolean; error: string | null }) {
   const spec = COMPLIANCE_PANES[pane - 1];
   return (
     <>
@@ -138,7 +140,7 @@ function ComplianceModal({ pane, onNext, pending }: { pane: number; onNext: () =
         </div>
       </div>
       <div style={{ position: "fixed", inset: 0, background: "rgba(17,17,17,0.7)", zIndex: 1000, display: "grid", placeItems: "center" }}>
-        <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 640 }}>
+        <div style={{ background: color.white, border: `3px solid ${color.ink}`, boxShadow: shadow.md, width: 640, maxWidth: "calc(100vw - 32px)" }}>
           <div style={{ borderBottom: `3px solid ${color.ink}`, background: color.ink, padding: "16px 20px" }}>
             <span style={{ fontFamily: font.body, fontWeight: 700, fontSize: 15, letterSpacing: "0.15px", color: color.white }}>
               BEFORE YOU START
@@ -150,6 +152,9 @@ function ComplianceModal({ pane, onNext, pending }: { pane: number; onNext: () =
             <p style={{ margin: 0, fontFamily: font.body, fontSize: 13, color: color.ink }}>{spec.body}</p>
             {spec.note && (
               <p style={{ margin: 0, fontFamily: font.body, fontWeight: 500, fontSize: 10.5, color: color.ink60 }}>{spec.note}</p>
+            )}
+            {error && (
+              <p style={{ margin: 0, fontFamily: font.body, fontWeight: 700, fontSize: 12, color: textColor.pink }}>{error}</p>
             )}
           </div>
           <div style={{ padding: "16px 24px 20px", display: "flex", gap: 12, justifyContent: "flex-end" }}>
@@ -209,6 +214,7 @@ export default function OnboardingFlow() {
   const queryClient = useQueryClient();
   const [pane, setPane] = useState(1);
   const [acking, setAcking] = useState(false);
+  const [ackError, setAckError] = useState<string | null>(null);
   const [tourStep, setTourStep] = useState(0);
   const [tourActive, setTourActive] = useState(false);
   const startedTour = useRef(false);
@@ -231,14 +237,21 @@ export default function OnboardingFlow() {
       <ComplianceModal
         pane={pane}
         pending={acking}
+        error={ackError}
         onNext={async () => {
           setAcking(true);
-          const result = await api.post<{ complianceAckAt: string | null }>("/api/auth/compliance/ack", { pane });
-          setAcking(false);
-          if (result.complianceAckAt) {
-            queryClient.setQueryData(["auth", "me", token], { ...user, complianceAckAt: result.complianceAckAt });
-          } else {
-            setPane((p) => p + 1);
+          setAckError(null);
+          try {
+            const result = await api.post<{ complianceAckAt: string | null }>("/api/auth/compliance/ack", { pane });
+            if (result.complianceAckAt) {
+              queryClient.setQueryData(["auth", "me", token], { ...user, complianceAckAt: result.complianceAckAt });
+            } else {
+              setPane((p) => p + 1);
+            }
+          } catch (err) {
+            setAckError(err instanceof Error ? err.message : "Could not save acknowledgment. Please try again.");
+          } finally {
+            setAcking(false);
           }
         }}
       />
